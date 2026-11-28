@@ -1,5 +1,12 @@
 # excalideck
 
+## 0.2.1
+
+### Patch Changes
+
+- [#3](https://github.com/edspencer/excalideck/pull/3) [`caf1693`](https://github.com/edspencer/excalideck/commit/caf1693645cef4cb13faa6d8fea583deb02d2eb1) Thanks [@edspencer](https://github.com/edspencer)! - excalideck has a website, with the docs and the live player: https://excalideck.edspencer.net. `excalideck --help`
+  links to it.
+
 ## 0.2.0
 
 ### Minor Changes
