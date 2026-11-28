@@ -1,0 +1,617 @@
+// excalideck player — every frame in an .excalidraw file is a slide; shapes morph between them.
+import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APPEARS } from "../src/scene.js";
+{
+  const $ = (s) => document.querySelector(s);
+  const canvas = $("#c"), ctx = canvas.getContext("2d");
+  const gen = rough.generator();
+
+  // ── small utilities ─────────────────────────────────────────────────────────
+  const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+  const easeOut = (t) => 1 - Math.pow(1 - t, 3);
+  const backOut = (t) => { const c = 1.6; return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2); };
+  const norm = (s) => String(s).toLowerCase().replace(/\s+/g, " ").trim();
+  const FONTS = { 1: "Virgil", 2: "Helvetica, Arial, sans-serif", 3: '"Cascadia Code", Menlo, monospace',
+    5: "Excalifont, Virgil", 6: "Nunito, sans-serif", 7: '"Lilita One", sans-serif',
+    8: '"Comic Shanns", "Comic Sans MS", cursive', 9: '"Liberation Sans", Arial, sans-serif' };
+  const fontCss = (fam, size) => `${size}px ${FONTS[fam] || FONTS[5]}`;
+
+  const colorCache = new Map();
+  function col(c) {
+    if (!c || c === "transparent") return [0, 0, 0, 0];
+    if (colorCache.has(c)) return colorCache.get(c);
+    let r = 0, g = 0, b = 0, a = 1, m;
+    const h = c.replace("#", "");
+    if (/^[0-9a-f]{3,8}$/i.test(h) && c[0] === "#") {
+      const full = h.length <= 4 ? h.split("").map((x) => x + x).join("") : h;
+      r = parseInt(full.slice(0, 2), 16); g = parseInt(full.slice(2, 4), 16); b = parseInt(full.slice(4, 6), 16);
+      if (full.length === 8) a = parseInt(full.slice(6, 8), 16) / 255;
+    } else if ((m = c.match(/rgba?\(([^)]+)\)/))) {
+      [r, g, b, a = 1] = m[1].split(",").map(Number);
+    } else { // named colour → let the canvas normalise it
+      ctx.fillStyle = "#000"; ctx.fillStyle = c; return col(ctx.fillStyle);
+    }
+    const v = [r, g, b, a]; colorCache.set(c, v); return v;
+  }
+  const rgba = (c, mul = 1) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${c[3] * mul})`;
+  function lerpCol(a, b, t) {
+    if (a[3] === 0) a = [b[0], b[1], b[2], 0];
+    if (b[3] === 0) b = [a[0], a[1], a[2], 0];
+    return [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t), lerp(a[3], b[3], t)];
+  }
+
+  const measureCache = new Map();
+  function measure(font, text) {
+    const k = font + "|" + text;
+    let w = measureCache.get(k);
+    if (w === undefined) { ctx.font = font; w = ctx.measureText(text).width; measureCache.set(k, w); }
+    return w;
+  }
+
+  // ── animatable state ────────────────────────────────────────────────────────
+  const stateOf = (it) => ({ x: it.x, y: it.y, w: it.w, h: it.h, angle: it.angle, op: it.op, stroke: col(it.stroke),
+    bg: col(it.bg), sw: it.sw, rough: it.rough, pts: it.pts, k: 1 });
+
+  function equalize(a, b) {
+    const grow = (p, n) => { p = p.map((q) => q.slice()); while (p.length < n) {
+      let bi = 0, bl = -1; for (let i = 0; i < p.length - 1; i++) { const l = Math.hypot(p[i + 1][0] - p[i][0], p[i + 1][1] - p[i][1]); if (l > bl) { bl = l; bi = i; } }
+      p.splice(bi + 1, 0, [(p[bi][0] + p[bi + 1][0]) / 2, (p[bi][1] + p[bi + 1][1]) / 2]); } return p; };
+    const n = Math.max(a.length, b.length);
+    return [grow(a, n), grow(b, n)];
+  }
+
+  function lerpState(a, b, t, eq) {
+    const s = { x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t), w: lerp(a.w, b.w, t), h: lerp(a.h, b.h, t),
+      angle: lerp(a.angle, b.angle, t), op: lerp(a.op, b.op, t), stroke: lerpCol(a.stroke, b.stroke, t),
+      bg: lerpCol(a.bg, b.bg, t), sw: lerp(a.sw, b.sw, t), rough: lerp(a.rough, b.rough, t), k: lerp(a.k, b.k, t), pts: null };
+    if (a.pts && b.pts) {
+      const [pa, pb] = eq || (a.pts.length === b.pts.length ? [a.pts, b.pts] : equalize(a.pts, b.pts));
+      s.pts = pa.map((p, i) => [lerp(p[0], pb[i][0], t), lerp(p[1], pb[i][1], t)]);
+    } else s.pts = b.pts || a.pts;
+    return s;
+  }
+
+  // uniform scale about point `from`, moved to `to` (used by pop and by zoom)
+  function xform(st, from, to, s, strokeToo) {
+    const m = ([x, y]) => [to[0] + (x - from[0]) * s, to[1] + (y - from[1]) * s];
+    const c = m([st.x + st.w / 2, st.y + st.h / 2]);
+    return { ...st, w: st.w * s, h: st.h * s, x: c[0] - (st.w * s) / 2, y: c[1] - (st.h * s) / 2,
+      pts: st.pts && st.pts.map(m), k: st.k * s, sw: strokeToo ? clamp(st.sw * s, 0.4, 14) : st.sw };
+  }
+  const center = (st) => [st.x + st.w / 2, st.y + st.h / 2];
+
+  // ── building a transition timeline ──────────────────────────────────────────
+  function buildTransition(A, B, mode, appear, speed, stagger) {
+    const sp = speed;
+    if (mode === "camera" || mode === "cut") return { mode, A, B, dur: mode === "cut" ? 0 : 1900 * sp };
+    let pairs = mode === "fade" ? [...A.items.map((a) => ({ a, b: null })), ...B.items.map((b) => ({ a: null, b }))] : match(A, B);
+    for (const p of pairs) {
+      if (p.a) p.sa = stateOf(p.a);
+      if (p.b) p.sb = stateOf(p.b);
+      if (p.spawn) p.sa = stateOf(p.spawn);
+      if (p.sa?.pts && p.sb?.pts && p.sa.pts.length !== p.sb.pts.length) p.eq = equalize(p.sa.pts, p.sb.pts);
+    }
+    let Z = null;
+    if (mode === "zoom") { // anchor = the matched shape whose size changes the most
+      const p = zoomAnchor(pairs);
+      if (p) Z = { cA: center(p.sa), cB: center(p.sb), s: Math.sqrt((p.b.w * p.b.h) / Math.max(1, p.a.w * p.a.h)) };
+      else mode = "morph";
+    }
+    const M0 = 150 * sp, MD = 1000 * sp;
+    const hasMorph = pairs.some((p) => p.a && p.b);
+    const enters = [];
+    for (const p of pairs) {
+      if (p.a && p.b) Object.assign(p, { kind: "morph", t0: M0, dur: MD });
+      else if (p.a) Object.assign(p, mode === "fade" ? { kind: "exit", t0: 0, dur: 500 * sp } : Z ? { kind: "exit", t0: M0, dur: MD } : { kind: "exit", t0: 0, dur: 450 * sp });
+      else { p.kind = p.spawn ? "spawn" : "enter"; enters.push(p); }
+    }
+    if (mode === "fade") for (const p of enters) Object.assign(p, { t0: 380 * sp, dur: 520 * sp });
+    else if (Z) for (const p of enters) Object.assign(p, p.spawn ? { t0: M0, dur: MD } : { t0: M0 + 60 * sp, dur: MD });
+    else {
+      const reading = (p) => { const s = p.sb; const c = s.pts ? s.pts.reduce((m, q) => [m[0] + q[0] / s.pts.length, m[1] + q[1] / s.pts.length], [0, 0]) : center(s); return c[0] + c[1] * 0.35; };
+      enters.sort((x, y) => reading(x) - reading(y));
+      const shapes = enters.filter((p) => !p.b.pts), lines = enters.filter((p) => p.b.pts);
+      const base = hasMorph ? 650 * sp : 120 * sp;
+      const gap = stagger ? Math.min(110, 1300 / Math.max(1, shapes.length)) * sp : 0;
+      const dShape = (appear === "draw" ? 950 : 560) * sp, dLine = (appear === "draw" ? 650 : 450) * sp;
+      shapes.forEach((p, i) => Object.assign(p, { t0: base + i * gap, dur: p.spawn ? 800 * sp : dShape }));
+      const ready = new Map(shapes.map((p) => [p.b.id, p.t0 + p.dur * 0.7]));
+      lines.forEach((p, i) => {
+        const own = base + (i * gap) / 2;
+        const deps = [p.b.startId, p.b.endId].map((id) => ready.get(id) ?? 0);
+        Object.assign(p, { t0: Math.max(own, ...deps), dur: p.spawn ? 700 * sp : dLine });
+      });
+    }
+    pairs.sort((x, y) => (x.b ? x.b.z : x.a.z - 0.5) - (y.b ? y.b.z : y.a.z - 0.5));
+    const dur = Math.max(0, ...pairs.map((p) => p.t0 + p.dur));
+    const byA = new Map(), byB = new Map();
+    for (const p of pairs) { if (p.a) byA.set(p.a.id, p); if (p.b) byB.set(p.b.id, p); }
+    return { mode, A, B, pairs, Z, appear, dur, byA, byB };
+  }
+
+  function staticOf(slide) {
+    if (slide._static) return slide._static;
+    const pairs = slide.items.slice().sort((a, b) => a.z - b.z).map((b) => ({ a: null, b, sb: stateOf(b), kind: "static", t0: 0, dur: 1 }));
+    return (slide._static = { mode: "static", pairs, byA: new Map(), byB: new Map(pairs.map((p) => [p.b.id, p])), dur: 0 });
+  }
+
+  // ── evaluating a pair at time T ─────────────────────────────────────────────
+  function evaluate(tr, p, T) {
+    const u = clamp((T - p.t0) / (p.dur || 1)), e = ease(u);
+    const out = { prog: 1, fillA: 1, labelA: 1, clip: 1, mix: 1 };
+    if (p.kind === "static") { out.st = p.sb; return out; }
+    if (p.kind === "morph") { out.st = lerpState(p.sa, p.sb, e, p.eq); out.mix = e; return out; }
+    if (p.kind === "spawn") { out.st = lerpState(p.sa, p.sb, e, p.eq); out.st.op *= clamp(u * 3); return out; }
+    const st0 = p.kind === "exit" ? p.sa : p.sb;
+    if (tr.Z) {
+      const Z = tr.Z;
+      // zooming in: the rest flies off-screen, so fade early; zooming out: detail shrinks home, so fade late
+      const [f0, f1] = Z.s > 1 ? [0.15, 0.55] : [0.5, 0.4];
+      if (p.kind === "exit") { out.st = lerpState(st0, xform(st0, Z.cA, Z.cB, Z.s, true), e); out.st.op *= 1 - clamp((u - f0) / f1); }
+      else { out.st = lerpState(xform(st0, Z.cB, Z.cA, 1 / Z.s, true), st0, e); out.st.op *= clamp((u - 0.2) / 0.5); }
+      return out;
+    }
+    const style = tr.mode === "fade" ? "fade" : tr.appear;
+    if (p.kind === "exit") {
+      out.st = { ...st0, op: st0.op * (1 - easeOut(u)) };
+      if (style === "pop") out.st = xform(out.st, center(st0), center(st0), 1 - 0.15 * u);
+      if (style === "rise") out.st = xform(out.st, [0, 0], [0, -24 * u], 1);
+      return out;
+    }
+    // enter
+    if (style === "draw" || (style === "pop" && p.b.pts)) {
+      out.st = st0; out.prog = easeOut(u); out.fillA = clamp((u - 0.5) / 0.4); out.labelA = clamp((u - 0.6) / 0.35);
+      out.clip = easeOut(u);
+      if (p.b.type === "text" || p.b.type === "image") { out.st = { ...st0, op: st0.op * clamp(u * 1.6) }; }
+    } else if (style === "pop") {
+      out.st = xform(st0, center(st0), center(st0), 0.35 + 0.65 * backOut(u)); out.st.op *= clamp(u * 2.5);
+    } else if (style === "rise") {
+      out.st = xform(st0, [0, 0], [0, 36 * (1 - easeOut(u))], 1); out.st.op *= easeOut(u);
+    } else { out.st = { ...st0, op: st0.op * easeOut(u) }; }
+    return out;
+  }
+
+  // ── drawing ─────────────────────────────────────────────────────────────────
+  const drawableCache = new Map();
+  function adjustRough(type, st, round) {
+    const r = st.rough;
+    if (type === "arrow" || type === "line") return r;
+    const mx = Math.max(st.w, st.h), mn = Math.min(st.w, st.h);
+    if ((mn >= 20 && mx >= 50) || mn >= 15 || (round && type === "rectangle")) return r;
+    return Math.min(r / (mx < 10 ? 3 : 2), 2.5);
+  }
+
+  function drawableFor(it, type, st) {
+    const hasFill = st.bg[3] > 0.001 && (type !== "line" || it.closed) && type !== "arrow";
+    const r5 = (v) => Math.round(v * 2) / 2;
+    const ptsKey = st.pts ? st.pts.map((p) => r5(p[0]) + "," + r5(p[1])).join(";") : "";
+    const key = [it.seed, type, r5(st.w), r5(st.h), r5(st.sw), r5(st.rough * 4), it.strokeStyle, it.fillStyle, hasFill, it.round, ptsKey, it.heads?.join()].join("|");
+    let d = drawableCache.get(key);
+    if (d) return d;
+    if (drawableCache.size > 4000) drawableCache.clear();
+    const dashed = it.strokeStyle !== "solid";
+    const o = { seed: it.seed, roughness: adjustRough(type, st, it.round), strokeWidth: dashed ? st.sw + 0.5 : st.sw,
+      fillWeight: st.sw / 2, hachureGap: st.sw * 4, disableMultiStroke: dashed, preserveVertices: st.rough < 2,
+      stroke: "#000", fill: hasFill ? "#000" : undefined, fillStyle: it.fillStyle === "solid" ? "solid" : it.fillStyle, curveFitting: 1 };
+    const w = Math.max(1, st.w), h = Math.max(1, st.h);
+    const shapes = [];
+    if (type === "rectangle") {
+      if (it.round) {
+        const x = Math.min(w, h), fixed = it.roundValue ?? 32, rr = x <= fixed / 0.25 ? x * 0.25 : fixed;
+        shapes.push(gen.path(`M ${rr} 0 L ${w - rr} 0 Q ${w} 0, ${w} ${rr} L ${w} ${h - rr} Q ${w} ${h}, ${w - rr} ${h} L ${rr} ${h} Q 0 ${h}, 0 ${h - rr} L 0 ${rr} Q 0 0, ${rr} 0`, o));
+      } else shapes.push(gen.rectangle(0, 0, w, h, o));
+    } else if (type === "ellipse") shapes.push(gen.ellipse(w / 2, h / 2, w, h, o));
+    else if (type === "diamond") shapes.push(gen.polygon([[w / 2, 0], [w, h / 2], [w / 2, h], [0, h / 2]], o));
+    else if (type === "arrow" || type === "line") {
+      const pts = st.pts;
+      if (it.closed && hasFill) shapes.push(gen.polygon(pts, o));
+      else if (it.round && pts.length > 2) shapes.push(gen.curve(pts, o));
+      else shapes.push(gen.linearPath(pts, o));
+      if (type === "arrow") {
+        const heads = [];
+        if (it.heads?.[1]) heads.push(arrowhead(pts.at(-1), pts.at(-2), it.heads[1], o));
+        if (it.heads?.[0]) heads.push(arrowhead(pts[0], pts[1], it.heads[0], o));
+        d = { body: shapes, heads: heads.flat() };
+        drawableCache.set(key, d); return d;
+      }
+    }
+    d = { body: shapes, heads: [] };
+    drawableCache.set(key, d);
+    return d;
+  }
+
+  function arrowhead(tip, prev, kind, o) {
+    if (!prev) return [];
+    const [x2, y2] = tip, [x1, y1] = prev, len = Math.hypot(x2 - x1, y2 - y1) || 1;
+    const size = Math.min(kind === "arrow" ? 25 : 15, len * 0.5), ang = ((kind === "arrow" ? 20 : 25) * Math.PI) / 180;
+    const bx = x2 - ((x2 - x1) / len) * size, by = y2 - ((y2 - y1) / len) * size;
+    const rot = (a) => [x2 + (bx - x2) * Math.cos(a) - (by - y2) * Math.sin(a), y2 + (bx - x2) * Math.sin(a) + (by - y2) * Math.cos(a)];
+    const [p3, p4] = [rot(ang), rot(-ang)];
+    const ho = { ...o, fill: undefined, strokeLineDash: undefined, disableMultiStroke: false };
+    if (kind === "triangle" || kind === "triangle_outline") return [{ g: gen.polygon([tip, p3, p4], { ...ho, fill: kind === "triangle" ? "#000" : undefined, fillStyle: "solid" }) }];
+    if (kind === "bar") { const px = -(y2 - y1) / len * 10, py = (x2 - x1) / len * 10; return [{ g: gen.line(x2 + px, y2 + py, x2 - px, y2 - py, ho) }]; }
+    if (kind === "dot" || kind === "circle" || kind === "circle_outline") return [{ g: gen.ellipse(x2 - ((x2 - x1) / len) * 6, y2 - ((y2 - y1) / len) * 6, 12, 12, { ...ho, fill: kind === "circle_outline" ? undefined : "#000", fillStyle: "solid" }) }];
+    return [{ g: gen.line(p3[0], p3[1], x2, y2, ho) }, { g: gen.line(p4[0], p4[1], x2, y2, ho) }];
+  }
+
+  // rough "ops" → Path2D, optionally only the first `prog` of the stroke (for draw-on)
+  function bezLen(x0, y0, a) { const chord = Math.hypot(a[4] - x0, a[5] - y0); const net = Math.hypot(a[0] - x0, a[1] - y0) + Math.hypot(a[2] - a[0], a[3] - a[1]) + Math.hypot(a[4] - a[2], a[5] - a[3]); return (chord + net) / 2; }
+  function opsToPath(ops, prog = 1) {
+    const p = new Path2D();
+    let total = 0, cx = 0, cy = 0;
+    const lens = ops.map((o) => {
+      let l = 0;
+      if (o.op === "lineTo") l = Math.hypot(o.data[0] - cx, o.data[1] - cy);
+      else if (o.op === "bcurveTo") l = bezLen(cx, cy, o.data);
+      const d = o.data; cx = d[d.length - 2]; cy = d[d.length - 1]; total += l; return l;
+    });
+    let budget = prog >= 1 ? Infinity : total * prog; cx = cy = 0;
+    for (let i = 0; i < ops.length; i++) {
+      const o = ops[i], d = o.data;
+      if (o.op === "move") { p.moveTo(d[0], d[1]); cx = d[0]; cy = d[1]; continue; }
+      if (lens[i] <= budget) {
+        if (o.op === "lineTo") p.lineTo(d[0], d[1]); else p.bezierCurveTo(d[0], d[1], d[2], d[3], d[4], d[5]);
+        budget -= lens[i]; cx = d[d.length - 2]; cy = d[d.length - 1]; continue;
+      }
+      const t = budget / (lens[i] || 1);
+      if (o.op === "lineTo") p.lineTo(lerp(cx, d[0], t), lerp(cy, d[1], t));
+      else { // de Casteljau split
+        const L = (a, b) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t)];
+        const P0 = [cx, cy], P1 = [d[0], d[1]], P2 = [d[2], d[3]], P3 = [d[4], d[5]];
+        const a = L(P0, P1), b = L(P1, P2), c = L(P2, P3), ab = L(a, b), bc = L(b, c), m = L(ab, bc);
+        p.bezierCurveTo(a[0], a[1], ab[0], ab[1], m[0], m[1]);
+      }
+      break;
+    }
+    return p;
+  }
+
+  function paint(drawable, strokeC, fillC, prog, fillA, dash) {
+    const o = drawable.options;
+    for (const set of drawable.sets) {
+      if (set.type === "path") {
+        ctx.strokeStyle = strokeC; ctx.lineWidth = o.strokeWidth; ctx.setLineDash(dash || []);
+        ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.stroke(opsToPath(set.ops, prog));
+      } else if (fillA > 0) {
+        ctx.save(); ctx.globalAlpha *= fillA; ctx.setLineDash([]);
+        if (set.type === "fillPath") { ctx.fillStyle = fillC; ctx.fill(opsToPath(set.ops), "evenodd"); }
+        else { ctx.strokeStyle = fillC; ctx.lineWidth = o.fillWeight > 0 ? o.fillWeight : o.strokeWidth / 2; ctx.stroke(opsToPath(set.ops)); }
+        ctx.restore();
+      }
+    }
+  }
+
+  function drawBody(it, type, st, alpha, ev) {
+    if (st.op * alpha <= 0.002) return;
+    ctx.save();
+    ctx.globalAlpha = clamp(st.op * alpha);
+    if (st.angle && !st.pts) { const c = center(st); ctx.translate(c[0], c[1]); ctx.rotate(st.angle); ctx.translate(-c[0], -c[1]); }
+    if (type === "image") { if (it.img?.complete) ctx.drawImage(it.img, st.x, st.y, st.w, st.h); ctx.restore(); return; }
+    if (type === "freedraw") {
+      ctx.strokeStyle = rgba(st.stroke); ctx.lineWidth = st.sw * 1.6 * st.k; ctx.lineCap = ctx.lineJoin = "round";
+      const pts = st.pts, n = Math.max(2, Math.floor(pts.length * ev.prog));
+      ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+      for (let i = 1; i < n - 1; i++) ctx.quadraticCurveTo(pts[i][0], pts[i][1], (pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2);
+      if (pts[n - 1]) ctx.lineTo(pts[n - 1][0], pts[n - 1][1]);
+      ctx.stroke(); ctx.restore(); return;
+    }
+    const d = drawableFor(it, type, st);
+    if (!st.pts) ctx.translate(st.x, st.y);
+    const dash = it.strokeStyle === "dashed" ? [8, 8 + st.sw] : it.strokeStyle === "dotted" ? [1.5, 6 + st.sw] : null;
+    const sc = rgba(st.stroke), fc = rgba(st.bg[3] > 0 ? st.bg : st.stroke);
+    for (const g of d.body) paint(g, sc, fc, ev.prog, ev.fillA, dash);
+    const headA = ev.prog >= 1 ? 1 : clamp((ev.prog - 0.85) / 0.15);
+    if (headA > 0) { ctx.globalAlpha *= headA; for (const h of d.heads) paint(h.g, sc, sc, 1, 1, null); }
+    ctx.restore();
+  }
+
+  function layoutLines(T, box, fs, pad, valign) {
+    const lines = T.text.split("\n"), font = fontCss(T.fam, fs), lh = fs * T.lh;
+    const blockH = lines.length * lh;
+    const top = valign === "top" ? box.y + pad : valign === "bottom" ? box.y + box.h - pad - blockH : box.y + (box.h - blockH) / 2;
+    return { font, fs, lines: lines.map((t, i) => {
+      const w = measure(font, t);
+      const x = T.align === "left" ? box.x + pad : T.align === "right" ? box.x + box.w - pad - w : box.x + (box.w - w) / 2;
+      return { t, x, y: top + (i + 0.5) * lh, w };
+    }) };
+  }
+  function lerpLayout(a, b, t, fam) {
+    const fs = lerp(a.fs, b.fs, t);
+    return { font: fontCss(fam, fs), fs, lines: a.lines.map((l, i) => ({ t: l.t, x: lerp(l.x, b.lines[i].x, t), y: lerp(l.y, b.lines[i].y, t), w: lerp(l.w, b.lines[i].w, t) })) };
+  }
+  function fillLines(L, color, alpha, knockout) {
+    if (alpha <= 0.002) return;
+    ctx.save(); ctx.globalAlpha = clamp(alpha); ctx.font = L.font; ctx.textBaseline = "middle";
+    if (knockout) { ctx.fillStyle = scene.bg; for (const l of L.lines) ctx.fillRect(l.x - 4, l.y - L.fs * 0.62, l.w + 8, L.fs * 1.24); }
+    ctx.fillStyle = color;
+    for (const l of L.lines) ctx.fillText(l.t, l.x, l.y);
+    ctx.restore();
+  }
+  function midpoint(pts) {
+    if (pts.length % 2 === 1) return pts[(pts.length - 1) / 2];
+    const a = pts[pts.length / 2 - 1], b = pts[pts.length / 2];
+    return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  }
+  const labelBox = (it, st) => (st.pts ? (() => { const m = midpoint(st.pts); return { x: m[0], y: m[1], w: 0, h: 0 }; })() : st);
+  const layoutLabel = (L, it, st) => layoutLines({ ...L, align: it.pts ? "center" : L.align }, labelBox(it, st), L.fs * st.k, it.pts ? 0 : 5, it.pts ? "middle" : L.valign);
+
+  function drawLabels(p, ev) {
+    const st = ev.st, A = p.a?.label, B = (p.b || p.spawn)?.label;
+    const itB = p.b || p.a, knock = !!itB.pts;
+    const alpha = st.op * ev.labelA;
+    if (p.kind === "morph" && A && B && A.text === B.text) {
+      const la = layoutLabel(A, p.a, p.sa), lb = layoutLabel(B, p.b, p.sb);
+      const L = itB.pts ? layoutLabel(B, p.b, st) : lerpLayout(la, lb, ev.mix, B.fam);
+      fillLines(L, rgba(lerpCol(col(A.color), col(B.color), ev.mix)), alpha * lerp(A.op, B.op, ev.mix), knock);
+      return;
+    }
+    if (p.kind === "morph") {
+      if (A) fillLines(layoutLabel(A, p.a, st), A.color, alpha * A.op * (1 - ev.mix), knock);
+      if (B) fillLines(layoutLabel(B, p.b, st), B.color, alpha * B.op * ev.mix, knock);
+      return;
+    }
+    const L = p.b ? B : A; const it = p.b || p.a;
+    if (L) fillLines(layoutLabel(L, it, st), L.color, alpha * L.op, knock);
+  }
+
+  function drawText(p, ev) {
+    const it = p.b || p.a, st = ev.st, T = it.text;
+    let L;
+    if (p.kind === "morph") L = lerpLayout(layoutLines(p.a.text, p.sa, p.a.text.fs * p.sa.k, 0, "top"), layoutLines(T, p.sb, T.fs * p.sb.k, 0, "top"), ev.mix, T.fam);
+    else L = layoutLines(T, st, T.fs * st.k, 0, "top");
+    ctx.save();
+    if (ev.clip < 1) { ctx.beginPath(); ctx.rect(st.x - 20, st.y - 20, (st.w + 40) * ev.clip, st.h + 40); ctx.clip(); }
+    fillLines(L, rgba(st.stroke), st.op, false);
+    ctx.restore();
+  }
+
+  function renderTransition(tr, T) {
+    const evs = new Map();
+    for (const p of tr.pairs) if (!(p.b || p.a).pts) evs.set(p, evaluate(tr, p, T));
+    // arrows: re-glue each end to wherever its shape currently is
+    const stFor = (map, id) => { const q = map.get(id); return q && evs.get(q)?.st; };
+    for (const p of tr.pairs) {
+      const it = p.b || p.a;
+      if (!it.pts) continue;
+      const ev = evaluate(tr, p, T);
+      if (it.type !== "freedraw") {
+        const pts = ev.st.pts.map((q) => q.slice());
+        for (const [end, idx] of [["startAttach", 0], ["endAttach", pts.length - 1]]) {
+          const fromA = p.a?.[end] && stFor(tr.byA, p.a[end].id), fromB = p.b?.[end] && stFor(tr.byB, p.b[end].id);
+          const pa = fromA ? attachPos(p.a[end], fromA) : null, pb = fromB ? attachPos(p.b[end], fromB) : null;
+          let q = null;
+          if (p.kind === "morph") {
+            // if this end is moving onto a shape that is only now appearing, wait for that shape
+            const tgt = p.b?.[end] && tr.byB.get(p.b[end].id);
+            const w = ev.mix * (tgt && tgt.kind === "enter" ? ease(clamp((T - tgt.t0) / (tgt.dur || 1))) : 1);
+            const from = pa || pts[idx];
+            q = pb ? [lerp(from[0], pb[0], w), lerp(from[1], pb[1], w)] : pa;
+          } else q = pb || pa;
+          if (q) pts[idx] = q;
+        }
+        ev.st = { ...ev.st, pts };
+      }
+      evs.set(p, ev);
+    }
+    for (const p of tr.pairs) {
+      const ev = evs.get(p), it = p.b || p.a;
+      if (it.type === "text") { drawText(p, ev); continue; }
+      if (p.kind === "morph" && p.a.type !== p.b.type && !it.pts) {
+        drawBody(p.a, p.a.type, ev.st, 1 - ev.mix, ev); drawBody(p.b, p.b.type, ev.st, ev.mix, ev);
+      } else drawBody(it, it.type, ev.st, 1, ev);
+      drawLabels(p, ev);
+    }
+  }
+
+  let scene = null;
+
+  // ── camera / view ───────────────────────────────────────────────────────────
+  let dpr = 1;
+  function setView(r) {
+    const cw = canvas.width, ch = canvas.height;
+    const s = Math.min(cw / r.w, ch / r.h);
+    ctx.setTransform(s, 0, 0, s, (cw - r.w * s) / 2 - r.x * s, (ch - r.h * s) / 2 - r.y * s);
+    return s;
+  }
+  function clear() { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = scene ? scene.bg : "#fff"; ctx.fillRect(0, 0, canvas.width, canvas.height); }
+  const rectOf = (s) => ({ x: s.x, y: s.y, w: s.w, h: s.h });
+  function overviewRect() {
+    const S = scene.slides, x = Math.min(...S.map((s) => s.x)), y = Math.min(...S.map((s) => s.y));
+    const X = Math.max(...S.map((s) => s.x + s.w)), Y = Math.max(...S.map((s) => s.y + s.h)), pad = 120;
+    return { x: x - pad, y: y - pad, w: X - x + 2 * pad, h: Y - y + 2 * pad };
+  }
+  function flyRect(a, b, t) {
+    const e = ease(t);
+    const ca = [a.x + a.w / 2, a.y + a.h / 2], cb = [b.x + b.w / 2, b.y + b.h / 2];
+    const d = Math.hypot(cb[0] - ca[0], cb[1] - ca[1]);
+    const bump = 1 + Math.min(1.6, (d / Math.max(a.w, b.w)) * 0.5) * Math.sin(Math.PI * e);
+    const w = Math.exp(lerp(Math.log(a.w), Math.log(b.w), e)) * bump, h = Math.exp(lerp(Math.log(a.h), Math.log(b.h), e)) * bump;
+    const c = [lerp(ca[0], cb[0], e), lerp(ca[1], cb[1], e)];
+    return { x: c[0] - w / 2, y: c[1] - h / 2, w, h };
+  }
+  function drawWorld(view) {
+    setView(view);
+    const base = ctx.getTransform();
+    for (const s of scene.slides) {
+      if (s.x > view.x + view.w || s.x + s.w < view.x || s.y > view.y + view.h || s.y + s.h < view.y) continue;
+      ctx.setTransform(base); ctx.translate(s.x, s.y);
+      if (overview) { ctx.save(); ctx.strokeStyle = "rgba(0,0,0,.12)"; ctx.lineWidth = 3; ctx.strokeRect(0, 0, s.w, s.h); ctx.restore(); }
+      renderTransition(staticOf(s), 0);
+    }
+  }
+
+  // ── state, navigation, render loop ──────────────────────────────────────────
+  let idx = 0, anim = null, overview = false, ovAnim = null;
+  const over = { mode: null, appear: null, speed: 1 };
+  const SPEEDS = [1, 2, 4, 0.6];
+
+  function settingsFor(target, from) {
+    const s = target > from ? scene.slides[target] : scene.slides[from];
+    return { mode: over.mode || s.mode || "morph", appear: over.appear || s.appear || "fade", speed: (s.speed || 1) * over.speed, stagger: s.stagger };
+  }
+  function go(to) {
+    if (!scene) return;
+    to = clamp(to, 0, scene.slides.length - 1);
+    if (overview) { closeOverview(to); return; }
+    if (to === idx && !anim) return;
+    const from = anim ? anim.to : idx;
+    if (to === from) return;
+    const s = settingsFor(to, from);
+    anim = { tr: buildTransition(scene.slides[from], scene.slides[to], s.mode, s.appear, s.speed, s.stagger), t0: performance.now(), from, to };
+    idx = to;
+    hud(true);
+    history.replaceState(null, "", `${location.search}#${idx + 1}`);
+    requestDraw();
+  }
+  function replay() {
+    if (idx === 0) return;
+    const to = idx; idx = idx - 1; anim = null; go(to);
+  }
+
+  function openOverview() { overview = true; ovAnim = { a: rectOf(scene.slides[idx]), b: overviewRect(), t0: performance.now(), dur: 1200 }; anim = null; requestDraw(); hud(true); }
+  function closeOverview(to) {
+    const fromR = currentWorldRect(); overview = false;
+    idx = to; ovAnim = { a: fromR, b: rectOf(scene.slides[idx]), t0: performance.now(), dur: 1200 };
+    history.replaceState(null, "", `${location.search}#${idx + 1}`);
+    requestDraw(); hud(true);
+  }
+  function currentWorldRect() {
+    if (ovAnim) { const t = clamp((performance.now() - ovAnim.t0) / ovAnim.dur); return flyRect(ovAnim.a, ovAnim.b, t); }
+    return overview ? overviewRect() : rectOf(scene.slides[idx]);
+  }
+
+  let raf = 0;
+  function requestDraw() { if (!raf) raf = requestAnimationFrame(draw); }
+  function draw(now) {
+    raf = 0;
+    if (!scene) return;
+    clear();
+    let more = false;
+    if (ovAnim) {
+      const t = clamp((now - ovAnim.t0) / ovAnim.dur);
+      drawWorld(flyRect(ovAnim.a, ovAnim.b, t));
+      if (t < 1) more = true; else ovAnim = null;
+    } else if (overview) {
+      drawWorld(overviewRect());
+    } else if (anim) {
+      const T = now - anim.t0, tr = anim.tr;
+      const done = T >= tr.dur;
+      if (done) anim = null;
+      if (done || tr.mode === "cut") { setView({ x: 0, y: 0, w: tr.B.w, h: tr.B.h }); renderTransition(staticOf(tr.B), 0); }
+      else if (tr.mode === "camera") drawWorld(flyRect(rectOf(tr.A), rectOf(tr.B), T / tr.dur));
+      else {
+        const t = ease(clamp(T / tr.dur));
+        setView({ x: 0, y: 0, w: lerp(tr.A.w, tr.B.w, t), h: lerp(tr.A.h, tr.B.h, t) });
+        renderTransition(tr, T);
+      }
+      more = !done;
+    } else {
+      const s = scene.slides[idx];
+      setView({ x: 0, y: 0, w: s.w, h: s.h });
+      renderTransition(staticOf(s), 0);
+    }
+    if (more) requestDraw();
+  }
+
+  function resize() {
+    dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(innerWidth * dpr); canvas.height = Math.round(innerHeight * dpr);
+    canvas.style.width = innerWidth + "px"; canvas.style.height = innerHeight + "px";
+    requestDraw();
+  }
+  addEventListener("resize", resize);
+
+  // ── HUD, keys, file loading ─────────────────────────────────────────────────
+  let hudT;
+  function hud(show) {
+    const el = $("#hud");
+    if (!scene) return;
+    const s = scene.slides[idx], set = settingsFor(idx, Math.max(0, idx - 1));
+    const ov = [over.mode && `T: ${over.mode}`, over.appear && `A: ${over.appear}`, over.speed !== 1 && `S: ×${over.speed}`].filter(Boolean);
+    el.innerHTML = `<b>${idx + 1}/${scene.slides.length}</b> ${esc(s.title)}` +
+      (idx > 0 ? ` <span>· in: ${set.mode}${set.mode === "morph" || set.mode === "zoom" ? " + " + set.appear : ""}</span>` : "") +
+      (ov.length ? ` <em>override ${ov.join(" · ")}</em>` : "");
+    el.classList.add("show");
+    clearTimeout(hudT);
+    if (!ov.length) hudT = setTimeout(() => el.classList.remove("show"), 2200);
+  }
+  const esc = (s) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
+  function toast(msg) { const el = $("#toast"); el.textContent = msg; el.classList.add("show"); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove("show"), 1600); }
+  const cycle = (list, v) => list[(list.indexOf(v) + 1) % list.length];
+
+  addEventListener("keydown", (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey || !scene) return;
+    const k = e.key;
+    if (k === "ArrowRight" || k === "PageDown" || k === "ArrowDown" || (k === " " && !e.shiftKey)) go((anim ? anim.to : idx) + 1);
+    else if (k === "ArrowLeft" || k === "PageUp" || k === "ArrowUp" || k === "Backspace" || (k === " " && e.shiftKey)) go((anim ? anim.to : idx) - 1);
+    else if (k === "Home") go(0);
+    else if (k === "End") go(scene.slides.length - 1);
+    else if (/^[0-9]$/.test(k)) go((k === "0" ? 10 : +k) - 1);
+    else if (k === "o" || k === "O" || k === "Escape") { if (overview) closeOverview(idx); else if (k !== "Escape") openOverview(); }
+    else if (k === "t" || k === "T") { over.mode = cycle([null, ...TRANSITIONS], over.mode); toast(`transition: ${over.mode || "as named in each frame"}`); hud(true); }
+    else if (k === "a" || k === "A") { over.appear = cycle([null, ...APPEARS], over.appear); toast(`appear: ${over.appear || "as named in each frame"}`); hud(true); }
+    else if (k === "s" || k === "S") { over.speed = cycle(SPEEDS, over.speed); toast(`speed ×${over.speed}${over.speed > 1 ? " (slow motion)" : ""}`); hud(true); }
+    else if (k === "r" || k === "R") replay();
+    else if (k === "f" || k === "F") document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+    else if (k === "h" || k === "H" || k === "?") $("#help").hidden = !$("#help").hidden;
+    else if (k === "l" || k === "L") $("#file").click();
+    else return;
+    e.preventDefault();
+  });
+  canvas.addEventListener("click", (e) => {
+    if (!scene) return;
+    if (overview) { // click a frame to fly there
+      const v = overviewRect(), s = Math.min(canvas.width / v.w, canvas.height / v.h);
+      const wx = (e.clientX * dpr - (canvas.width - v.w * s) / 2) / s + v.x, wy = (e.clientY * dpr - (canvas.height - v.h * s) / 2) / s + v.y;
+      const hit = scene.slides.findIndex((sl) => wx >= sl.x && wx <= sl.x + sl.w && wy >= sl.y && wy <= sl.y + sl.h);
+      if (hit >= 0) closeOverview(hit);
+      return;
+    }
+    go((anim ? anim.to : idx) + (e.shiftKey ? -1 : 1));
+  });
+
+  const params = new URLSearchParams(location.search);
+  const STATIC = params.has("static"); // ?static&frame=N → no animation, no HUD (used by `excalideck render`)
+  async function useData(data, name, keepPlace) {
+    await Promise.all(["Excalifont", "Virgil"].map((f) => document.fonts.load(`20px ${f}`).catch(() => {})));
+    measureCache.clear(); drawableCache.clear();
+    const keep = keepPlace && scene ? idx : null;
+    scene = parseScene(data, { image: (id, f) => { if (!f) return null; const im = new Image(); im.onload = () => requestDraw(); im.src = f.dataURL; return im; } });
+    const h = parseInt(params.get("frame") || location.hash.slice(1), 10);
+    idx = keep ?? (h > 0 ? clamp(h - 1, 0, scene.slides.length - 1) : 0);
+    anim = null; ovAnim = null; if (keep === null) overview = false;
+    if (idx === 0 && keep === null && !STATIC) { // build the first slide in from nothing
+      const s0 = scene.slides[0], empty = { items: [], w: s0.w, h: s0.h };
+      anim = { tr: buildTransition(empty, s0, "morph", over.appear || s0.appear || "fade", (s0.speed || 1) * over.speed, s0.stagger), t0: performance.now() + 300, from: 0, to: 0 };
+    }
+    $("#drop").hidden = true;
+    document.title = name || "excalideck";
+    if (!STATIC && keep === null) hud(true);
+    requestDraw();
+    readyResolve(scene.slides.length);
+  }
+  let readyResolve; const ready = new Promise((r) => (readyResolve = r));
+  async function loadFile(file) {
+    try { await useData(JSON.parse(await file.text()), file.name); toast(`loaded ${file.name}`); }
+    catch (err) { toast("couldn't read that file"); console.error(err); }
+  }
+  $("#file").addEventListener("change", (e) => e.target.files[0] && loadFile(e.target.files[0]));
+  addEventListener("dragover", (e) => { e.preventDefault(); document.body.classList.add("dragging"); });
+  addEventListener("dragleave", () => document.body.classList.remove("dragging"));
+  addEventListener("drop", (e) => { e.preventDefault(); document.body.classList.remove("dragging"); const f = e.dataTransfer.files[0]; if (f) loadFile(f); });
+
+  resize();
+  const src = params.get("file") || "../examples/snapline/snapline.excalidraw";
+  let lastText = "";
+  const fetchDeck = () => fetch(src, { cache: "no-store" }).then((r) => { if (!r.ok) throw new Error(r.status); return r.text(); });
+  fetchDeck().then((t) => { lastText = t; return useData(JSON.parse(t), src.split("/").pop()); })
+    .catch(() => { $("#drop").hidden = false; readyResolve(0); });
+  if (params.has("watch")) setInterval(async () => { // live reload: keep your place when the file changes
+    try { const t = await fetchDeck(); if (t !== lastText) { lastText = t; await useData(JSON.parse(t), src.split("/").pop(), true); toast("reloaded"); } } catch {}
+  }, 1000);
+  if (STATIC) document.body.classList.add("static");
+
+  window.__deck = { go, ready, get idx() { return idx; }, get count() { return scene?.slides.length ?? 0; },
+    get busy() { return !!anim || !!ovAnim; }, over };
+}

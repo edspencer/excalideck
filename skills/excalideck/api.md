@@ -1,0 +1,59 @@
+# excalideck builder API
+
+```js
+import { Deck, PALETTE } from "excalideck";            // or the path to lib/excalideck.mjs
+const deck = new Deck(options?);
+const f = deck.frame("Slide title", frameOptions?);   // one per slide, in order
+// …draw on f…
+deck.save("talk.excalidraw");
+```
+
+All coordinates are **relative to the frame's top-left** (frames are 1600×900 by default).
+Every drawing method returns a handle `{ el, id, x, y, w, h, cx, cy, right, bottom }` you can pass to
+`arrow()` or use to position other shapes (e.g. `x: api.right + 80`).
+
+## `new Deck(options)`
+| option | default | |
+|---|---|---|
+| `width`, `height` | 1600, 900 | frame size |
+| `columns` | 4 | frames per row when auto-placing on the canvas |
+| `seed` | 1 | changes the hand-drawn wobble; output is deterministic for a given seed |
+| `font` | `"excalifont"` | `excalifont` · `virgil` · `helvetica` · `mono` |
+| `roughness` | 1 | 0 clean · 1 sketchy · 2 very sketchy |
+| `background` | `"#ffffff"` | |
+
+## `deck.frame(title, options)`
+| option | values |
+|---|---|
+| `transition` | `morph` (default) · `zoom` · `camera` · `fade` · `cut`: how we arrive at this slide |
+| `appear` | `fade` (default) · `pop` · `draw` · `rise`: how new shapes arrive |
+| `speed` | `slow` · `fast` |
+| `stagger` | `false` to bring new shapes in all at once |
+| `at` | `[x, y]` canvas position. Default: a grid. Use a far-away position for `camera` |
+
+The frame is named `NN title [tags]`, which is what the player reads.
+
+## Drawing
+| method | notes |
+|---|---|
+| `f.title(text, o?)` | 48px heading at (64, 44) |
+| `f.caption(text, o?)` | 20px grey text on the bottom edge |
+| `f.text(text, { x, y, size=20, color, align="left"\|"center"\|"right", opacity })` | for `center`, `x` is the centre |
+| `f.box(label, o)` | labelled shape. `x, y` (top-left) or `cx, cy` (centre); `w, h` (auto-fit if omitted); `color` (palette key, default `blue`); `shape` `rectangle`\|`ellipse`\|`diamond`; `size` (font px, 20); `dashed`; `opacity` 0–100; `strokeWidth`; `stroke`/`fill` (hex overrides); `textColor` |
+| `f.region(label, o)` | dashed grouping box, label top-left. `x, y, w, h` or `around: [handles]` + `pad` (40) + `top` (50); `color`; `size` (24); `opacity`; `solid`; `fill`. Placed behind the shapes it contains |
+| `f.arrow(from, to, o?)` | bound at both ends. `label`; `labelSize` (18); `dashed`; `color` (hex); `strokeWidth`; `opacity`; `via: [[x, y], …]` bend points (sharp; `curved: true` to smooth); `both` (two heads); `none` (no head) |
+| `f.badge(n, { x, y, color })` | 46px numbered circle for step numbers |
+| `f.row(labels, { x, y, gap=60, ...boxOptions })` | boxes left→right; returns handles |
+| `f.column(labels, { x, y, gap=40, ...boxOptions })` | boxes top→bottom; returns handles |
+| `f.measure(text, size)` | `{ w, h }` of text in px |
+
+## `PALETTE`
+`blue green violet yellow orange red cyan teal pink gray`. Each is `[stroke, fill]`,
+e.g. `PALETTE.red[0]` = `"#e03131"` for a highlighted arrow.
+
+## Checking programmatically
+```js
+import { check, formatReport } from "excalideck/check";
+const report = check(deck.toJSON());   // { slides[], transitions[], errors, warnings }
+console.log(formatReport(report));
+```

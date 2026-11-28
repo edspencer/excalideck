@@ -1,0 +1,137 @@
+---
+name: excalideck
+description: Build and present animated slide decks of hand-drawn architecture diagrams (Excalidraw style) where boxes and arrows morph, zoom and draw themselves between slides. Use when the user wants slides, a talk, a walkthrough or an animated explanation of a system/architecture/process, or wants to present an existing .excalidraw file.
+---
+
+# excalideck
+
+excalideck turns an `.excalidraw` file into a presentation: **every frame is a slide**, and shapes that
+appear on consecutive slides **morph** (move, resize, recolour). New ones fade/pop/draw in, and a box can
+**grow into a region** to reveal what's inside. You write the deck as a short Node script with the builder
+library; the output is a normal `.excalidraw` file the user can also open and edit at excalidraw.com.
+
+Everything runs locally. Nothing is uploaded anywhere, so it is fine for confidential architecture.
+
+Tools (the `excalideck` command is on PATH when this plugin is enabled; otherwise use
+`node ${CLAUDE_PLUGIN_ROOT}/bin/excalideck`):
+
+| Command | Use |
+|---|---|
+| `excalideck new talk` | writes `talk.mjs` (a starter script) and builds `talk.excalidraw` |
+| `excalideck build talk.mjs` | run the script → `talk.excalidraw`, then check it. Re-run after every edit |
+| `excalideck check talk.excalidraw` | **always run this.** Layout errors per slide + what every transition will do |
+| `excalideck render talk.excalidraw` | PNG per slide + `sheet.png` (all slides). **Look at `sheet.png`** with your image-reading tool |
+| `excalideck serve talk.excalidraw --open` | present it in a browser; reloads on change |
+| `excalideck dev talk.mjs` | for the user: rebuild + check + live-reload on every save |
+| `excalideck record talk.excalidraw` | a `.webm` video of the deck playing through |
+
+`render` and `record` need Playwright (`npm i -D playwright && npx playwright install chromium`, or a global
+install). If it isn't available and you have a browser tool, `serve` the deck and open
+`<url>&static&frame=N` to view slide N.
+
+The library: in a talk script, `import { Deck, PALETTE } from "excalideck";`. `excalideck build` resolves it,
+so don't run talk scripts with plain `node`.
+Full API: [api.md](api.md). Complete worked example: `${CLAUDE_PLUGIN_ROOT}/examples/snapline/build.mjs`.
+Read the example before writing your first deck. It shows every pattern below.
+
+## Workflow
+
+1. **Agree on the story first**: a list of slides, one idea each, ordered **outside-in**: context (the system
+   as one box among users and neighbours) → its main parts → data/flows → one part in detail → back out.
+   Ask the user what they want the audience to understand. Use their real component names.
+2. **Write the script.** One `deck.frame()` per slide. Put the layout that several slides share in a
+   function so shapes stay in the same place (see *Make morphs read well*).
+3. `excalideck build talk.mjs` (it runs the script and the checker). Fix every ✗ error and every ! warning. Read the
+   **Transitions** section and make sure each one does what you intended: the right things morph, the
+   drill-down anchors on the right box, and nothing important "exits" when it should have morphed (that
+   usually means a label changed).
+4. `excalideck render talk.excalidraw` and **look at `sheet.png`**. Check spacing, balance, readability and
+   arrows crossing labels. Then iterate.
+5. Give the user `excalideck serve talk.excalidraw --open` (or `dev talk.mjs`) and the keys: → next,
+   ← back, O overview, R replay, T/A try other transitions/appear styles, F full screen.
+
+## How matching works (this is what you're designing for)
+
+Between slide N and N+1, shapes pair up by:
+- **Label text** (case- and whitespace-insensitive): "API Gateway" ↔ "API Gateway". The shape type may change.
+- **Standalone text**: identical text.
+- **Arrows**: by the labels of the shapes at both ends. If only one end matches, the arrow **re-attaches**,
+  e.g. `User → Shop` becomes `User → API` when Shop opens up into a region containing API.
+- **Duplicates**: 3× "Worker" where there was 1 → two **clone out** of the original.
+- Unmatched shapes leave (exit) or arrive (enter, staggered left→right, arrows after their boxes).
+
+So: **to keep something on screen, keep its label identical. To make something new, give it a new label.**
+Renaming a box ("Orders" → "Order Service") makes it fade out and a new one fade in. Avoid that unless you mean it.
+
+## Transitions: `deck.frame(title, { transition, appear })`
+
+| transition | effect | use for |
+|---|---|---|
+| `morph` (default) | matched shapes glide/resize/recolour | building up a diagram, re-arranging, highlighting |
+| `zoom` | camera dives into (or pulls out of) the shape whose size changes most; everything else flies past | **drill-down**: a box on this slide → a region with the same label on the next. And back out |
+| `camera` | flies across the canvas to wherever the frame is (`at: [x, y]`) | a change of topic. Place the frame far away (2000px+) |
+| `fade` | cross-fade | title → content, end slide, unrelated slides |
+| `cut` | instant | |
+
+| appear | effect |
+|---|---|
+| `fade` (default) | quiet; good for most content slides |
+| `draw` | outlines sketch themselves in, then fill; arrows wait for both ends. Great for the first diagram |
+| `pop` | scale up with overshoot. Good for adding a few new components |
+| `rise` | drift up. Good for title slides |
+
+Options: `speed: "slow" | "fast"`, `stagger: false`.
+
+## Recipes
+
+**Drill-down** (the signature move):
+```js
+// slide N
+f.box("Payments", { x: 600, y: 380, w: 260, h: 120 });
+// slide N+1, transition "zoom" (camera dive) or "morph" (box grows in place)
+f.region("Payments", { x: 260, y: 140, w: 1000, h: 660, color: "green" });  // same label
+f.box("Ledger", { ... }); f.box("Fraud Check", { ... });                       // new parts inside
+```
+Neighbours that appear on both slides (e.g. "API Gateway") stay and move to the region's edges, and their
+arrows re-attach to the new inner parts. Coming back out is the same thing reversed: zoom again to a slide
+with the box.
+
+**Highlight a path**: repeat the same layout with `opacity: 20` on everything off the path, and
+`color: PALETTE.red[0], strokeWidth: 4` on the path's arrows. Add `f.badge(1, {x, y})`… to number steps.
+Then go back to normal opacity on the next slide.
+
+**Build-up**: same layout across slides, each adding a few boxes (`appear: "pop"`).
+
+**Scale-out / replication**: draw N copies with the same label: they clone out of the single original.
+
+**Before/after**: keep labels, move boxes. Or change a box's colour to show it was replaced.
+
+## Layout and style rules
+
+- Frames are **1600×900**. Slide title via `f.title()` (top-left, 48px). Keep content inside
+  x 40–1560, y 120–840. `f.caption()` puts small grey text on the bottom edge.
+- **≤ 4 words per box**; use `\n` to split longer labels over two lines. Labels are 20px by default, never
+  below 16px. Omit `w`/`h` to auto-size, but **set a common `w` for boxes in the same column or row** so
+  they line up.
+- **≤ ~12 boxes per slide.** More than that: split into two slides or drill down.
+- Lay out on a rough grid: columns ~250–280px apart, rows ~160px apart. Left-to-right in the direction of
+  the main flow. People/clients on the left, external systems on the right, data stores right or below.
+- Colour by role and stay consistent: `blue` services, `green` the thing in focus, `violet` databases,
+  `yellow` queues/events, `orange` people, `gray` external systems, `red` caches or problems, `cyan`
+  edge/CDN, `teal` workers. Ellipses for people and databases, rectangles for everything else.
+- Regions: dashed boxes with the label top-left. Leave ≥ 40px between a region edge and its contents
+  (`region(label, { around: [boxes], pad: 40 })` does it for you). Nest at most two deep.
+- Arrows: draw them after the boxes. Bind every arrow to shapes (always pass box objects), so arrows
+  follow shapes during morphs. If `check` says an arrow passes through a box, move the box or add a bend:
+  `via: [[x, y]]`. Label arrows sparingly (2–3 words, verbs: "publishes", "reads").
+- **Make morphs read well**: a component that persists across slides should keep its position unless the
+  move *is* the point. Write a function for the shared layout with options (`dim`, `hot`, `scaled`, …) like
+  `system()` in the example, and call it from several slides.
+- First slide: title + subtitle, `appear: "rise"`. Last slide: "Questions?" with `transition: "fade"`.
+
+## Editing an existing .excalidraw instead
+
+If the user hand-draws in Excalidraw: each slide is a **frame** (frame tool, F), named `01 Title`,
+`02 … [zoom pop]` (number = order, tags in brackets = transition into it). They duplicate a frame
+(Ctrl/Cmd+D) for the next build step. Run `excalideck check` on their file and explain the transition
+report in plain language. Suggest label fixes where an intended morph shows up as exit+enter.

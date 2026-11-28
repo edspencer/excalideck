@@ -1,0 +1,21 @@
+{
+  "name": "excalideck",
+  "version": "0.1.0",
+  "description": "Present Excalidraw files as slide decks where shapes morph between slides — plus a builder library, a layout checker and a Claude Code skill for generating them.",
+  "type": "module",
+  "bin": { "excalideck": "bin/excalideck" },
+  "main": "lib/excalideck.mjs",
+  "exports": { ".": "./lib/excalideck.mjs", "./check": "./src/check.js", "./scene": "./src/scene.js" },
+  "files": ["bin", "cli", "lib", "src", "player", "skills", "examples", ".claude-plugin"],
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "build:example": "node examples/snapline/build.mjs",
+    "check:example": "node bin/excalideck check examples/snapline/snapline.excalidraw"
+  },
+  "keywords": ["excalidraw", "slides", "presentation", "architecture", "diagrams", "animation", "claude-code"],
+  "author": "Ed Spencer",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "https://github.com/edspencer/excalideck.git" },
+  "homepage": "https://edspencer.github.io/excalideck/",
+  "engines": { "node": ">=20.6" }
+}

@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>excalideck</title>
+  <style>
+    @font-face { font-family: "Excalifont"; src: url("fonts/Excalifont-Latin.woff2") format("woff2"); }
+    @font-face { font-family: "Virgil"; src: url("fonts/Virgil.woff2") format("woff2"); }
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #fff; font: 15px/1.4 system-ui, sans-serif; }
+    canvas { display: block; }
+    #hud, #toast {
+      position: fixed; padding: 8px 14px; border-radius: 8px; background: rgba(30,30,30,.82); color: #eee;
+      opacity: 0; transition: opacity .35s; pointer-events: none;
+    }
+    #hud { left: 16px; bottom: 16px; }
+    #hud span { color: #aaa; } #hud em { color: #ffd43b; font-style: normal; margin-left: 6px; }
+    #toast { left: 50%; top: 18px; transform: translateX(-50%); }
+    #hud.show, #toast.show { opacity: 1; }
+    #help {
+      position: fixed; right: 16px; top: 16px; width: 380px; padding: 18px 22px; border-radius: 10px;
+      background: rgba(30,30,30,.92); color: #ddd;
+    }
+    #help h2 { margin: 0 0 8px; font-size: 17px; color: #fff; }
+    #help dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 16px; margin: 0 0 10px; }
+    #help dt { color: #fff; font-weight: 600; } #help dd { margin: 0; }
+    #help p { margin: 6px 0 0; color: #aaa; font-size: 13px; }
+    #drop {
+      position: fixed; inset: 40px; border: 3px dashed #bbb; border-radius: 18px; display: grid; place-items: center;
+      color: #666; font-size: 22px; text-align: center;
+    }
+    #drop[hidden] { display: none; }
+    body.static #hud, body.static #toast { display: none; }
+    body.dragging #drop { display: grid !important; border-color: #6741d9; color: #6741d9; background: rgba(103,65,217,.05); }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <div id="hud"></div>
+  <div id="toast"></div>
+  <div id="drop" hidden><div>Drop an <b>.excalidraw</b> file here<br><small>or press L to choose one</small></div></div>
+  <input id="file" type="file" accept=".excalidraw,.json,application/json" hidden>
+  <div id="help" hidden>
+    <h2>Keys</h2>
+    <dl>
+      <dt>→ Space PgDn</dt><dd>next (clickers work)</dd>
+      <dt>← PgUp</dt><dd>back</dd>
+      <dt>1–9, 0</dt><dd>jump to slide</dd>
+      <dt>O</dt><dd>overview of the whole board (click a frame to fly to it)</dd>
+      <dt>R</dt><dd>replay the transition into this slide</dd>
+      <dt>T</dt><dd>try a different transition: morph · zoom · camera · fade · cut</dd>
+      <dt>A</dt><dd>try a different appear style: fade · pop · draw · rise</dd>
+      <dt>S</dt><dd>speed: normal · slow-mo ×2 · ×4 · fast</dd>
+      <dt>L</dt><dd>load another .excalidraw file (or drag one on)</dd>
+      <dt>F</dt><dd>full screen</dd>
+    </dl>
+    <p>Each frame is a slide, ordered by the number at the start of its name. Tags in the name pick the
+      transition into it, e.g. <code>03 Opening the box [zoom pop]</code>.</p>
+  </div>
+  <script src="vendor/rough.js"></script>
+  <script type="module" src="player.js"></script>
+</body>
+</html>

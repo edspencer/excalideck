@@ -1,0 +1,12 @@
+{
+  "name": "excalideck",
+  "description": "excalideck: animated hand-drawn architecture slide decks",
+  "owner": { "name": "Ed Spencer", "url": "https://github.com/edspencer" },
+  "plugins": [
+    {
+      "name": "excalideck",
+      "source": "./",
+      "description": "Build and present animated, hand-drawn architecture slide decks from Excalidraw frames"
+    }
+  ]
+}

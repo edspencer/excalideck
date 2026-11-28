@@ -1,0 +1,5 @@
+node_modules/
+*-slides/
+.excalideck-rec/
+*.webm
+.DS_Store
