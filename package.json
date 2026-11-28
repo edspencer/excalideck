@@ -1,7 +1,7 @@
 {
   "name": "excalideck",
   "version": "0.1.0",
-  "description": "Present Excalidraw files as slide decks where shapes morph between slides \u2014 plus a builder library, a layout checker and a Claude Code skill for generating them.",
+  "description": "Present Excalidraw files as slide decks where shapes morph between slides — plus a builder library, a layout checker and a Claude Code skill for generating them.",
   "type": "module",
   "bin": {
     "excalideck": "bin/excalideck"
@@ -27,7 +27,9 @@
     "test": "node --test test/*.test.mjs",
     "build:example": "node examples/snapline/build.mjs",
     "check:example": "node bin/excalideck check examples/snapline/snapline.excalidraw",
-    "conformance": "cli-conformance"
+    "conformance": "cli-conformance",
+    "changeset": "changeset",
+    "changeset:version": "changeset version && node scripts/sync-plugin-version.mjs && npm install --package-lock-only --ignore-scripts"
   },
   "keywords": [
     "excalidraw",
@@ -48,7 +50,13 @@
   "engines": {
     "node": ">=20.6"
   },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
   "devDependencies": {
+    "@changesets/changelog-github": "^2.0.0",
+    "@changesets/cli": "^3.1.0",
     "@edspencer/cli-conformance": "^0.2.1"
   }
 }

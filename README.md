@@ -105,7 +105,7 @@ and [examples/snapline/build.mjs](examples/snapline/build.mjs) is the complete d
 ## Command line
 
 ```bash
-git clone https://github.com/edspencer/excalideck && cd excalideck && npm link   # or use the plugin, which puts it on PATH
+npm install -g excalideck   # or: npx excalideck, or use the plugin, which puts it on PATH
 ```
 
 | Command | |
@@ -128,7 +128,8 @@ Everything else has no dependencies. Requires Node 20.6+.
 
 It follows [Ed's CLI contract 1.0](https://github.com/edspencer/cli-contract): the same commands, flags, exit
 codes and output as his other local tools, checked in CI by `npx cli-conformance`. `AGENTS.md` lists the parts
-that don't apply (there's no `service` or `update`: a deck presenter is started for a talk and stopped after it).
+that don't apply (there's no `service`, as a deck presenter is started for a talk and stopped after it, and no
+`update` yet: run `npm install -g excalideck@latest`).
 
 **Player keys:** → / Space / PageDown next (clickers work) · ← back · 1–9 jump · **O** overview of the whole
 board · **R** replay a transition · **T** / **A** try a different transition / appear style live · **S** slow
