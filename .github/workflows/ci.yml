@@ -19,3 +19,44 @@ jobs:
         run: npm run build:example && npm run check:example
       - name: CLI contract
         run: npx cli-conformance
+
+  # Cloudflare Pages builds website/ on its own, so this catches a broken docs build before it merges. Only when the
+  # site or what it copies from the repo changes; otherwise the job passes with its build steps skipped.
+  website:
+    name: Docs site build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read # paths-filter reads the PR's changed files through the API
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v4
+        id: filter
+        with:
+          filters: |
+            site:
+              - 'website/**'
+              - 'player/**'
+              - 'src/scene.js'
+              - 'src/metrics.js'
+              - 'examples/snapline/**'
+              - 'media/**'
+              - 'brand/**'
+      - uses: actions/setup-node@v4
+        if: steps.filter.outputs.site == 'true'
+        with:
+          node-version-file: website/.node-version
+      # `npm install`, not `npm ci`: it's what Cloudflare Pages runs.
+      - name: Install docs-site deps
+        if: steps.filter.outputs.site == 'true'
+        run: npm install
+        working-directory: website
+      - name: Build docs site
+        if: steps.filter.outputs.site == 'true'
+        run: npm run build
+        working-directory: website
+      # Every site-relative link (and #fragment) in the built pages resolves (no dependencies).
+      - name: Check internal links
+        if: steps.filter.outputs.site == 'true'
+        run: npm run check-links
+        working-directory: website

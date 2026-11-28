@@ -55,7 +55,7 @@ Player keys: → next · ← back · 1-9 jump · O overview · R replay · T/A o
 S slow motion · L load another file · F full screen · ? all keys.
 
 It listens on 127.0.0.1 only, and reads the deck from disk: nothing is uploaded anywhere. While it runs,
-~/.excalideck/runtime.json says where it is. Docs: https://github.com/edspencer/excalideck
+~/.excalideck/runtime.json says where it is. Docs: https://excalideck.edspencer.net
 `;
 
 const SERVE_USAGE = `Usage: excalideck [serve] [deck.excalidraw] [--port <n>] [-o|--open] [-q|--quiet]

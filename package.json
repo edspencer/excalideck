@@ -46,7 +46,7 @@
     "type": "git",
     "url": "https://github.com/edspencer/excalideck.git"
   },
-  "homepage": "https://edspencer.github.io/excalideck/",
+  "homepage": "https://excalideck.edspencer.net",
   "engines": {
     "node": ">=20.6"
   },
