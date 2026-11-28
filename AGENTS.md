@@ -1,0 +1,62 @@
+# excalideck: working conventions
+
+## Layout
+
+```
+player/         the presenter: index.html + player.js (ES module, canvas + rough.js), fonts, vendor
+src/scene.js    shared by player and CLI: load .excalidraw → slides, element keys, match() between slides
+src/check.js    layout lint + transition report (pure Node)
+src/metrics.js  measured glyph widths for the bundled fonts, so Node can size text without a canvas
+src/contract/   files copied from cli-contract (see below) — don't edit them except to re-copy
+lib/            the builder library (Deck / Frame)
+cli/            the `excalideck` command: main.mjs (parsing + dispatch), serve, server, media, doctor, paths
+skills/         the Claude Code skill (SKILL.md + api.md), the main way people use this
+examples/       snapline/build.mjs → snapline.excalidraw (the demo, a template, and `serve`'s fallback)
+```
+
+- `npm test` runs the tests. `npm run build:example && npm run check:example` must stay at 0 errors, 0 warnings.
+- The player is served from the repo root (GitHub Pages serves `main` at `/`), so `player/` imports `../src/`.
+- Matching logic lives only in `src/scene.js`. If the player's behaviour changes, `check` should report it the same way.
+- Node built-ins only at runtime. Playwright is a devDependency, and only `render` and `record` use it; they say so
+  and exit 1 when it's missing, rather than making it a dependency of the whole tool.
+- `claude plugin validate .` checks the plugin and marketplace manifests.
+
+## The CLI contract
+
+excalideck follows [cli-contract](https://github.com/edspencer/cli-contract) **1.0**. `cli-contract.json` lists
+every check; `npx cli-conformance` runs them. The reference files in `src/contract/` are copies, translated from
+TypeScript to JavaScript because excalideck has no build step. Each keeps a header naming the file and the contract
+version it came from. **Fix them upstream first**, then re-copy.
+
+What excalideck does, beyond its own commands:
+
+- `serve` is the foreground name, and bare `excalideck` serves. With no deck named it takes the one `.excalidraw`
+  file in the folder; with several it's a usage error; with none it serves the bundled example, so `npx excalideck`
+  shows something.
+- `--version`/`-v`, `--help`/`-h`, and `<command> --help`. A flag a command can't act on is a usage error (exit 2)
+  that names the command that *does* take it.
+- Exit codes: the shared table. `serve`'s first stdout line is `excalideck <version>: <url>`, `-q` prints only that.
+- `GET /api/health` and `GET /api/busy`, neither needing auth. `~/.excalideck/runtime.json` (0600, atomic) is how
+  `busy` finds a running instance; it's removed on a clean exit.
+- `busy` and `doctor`, both with `--json`.
+
+### What's left out, and why
+
+- **`service install|uninstall|start|stop|restart|status|logs`.** excalideck is run for a talk and stopped after
+  it. A presenter that starts at login would serve a deck nobody is looking at, and `serve` takes under a second
+  to start. There is no unit, so `service status`'s exit 4 has nothing to report. If excalideck ever grows a
+  reason to run unattended, this is the first thing to add; the contract's `reference/service/` has the code.
+- **`update`.** excalideck isn't published to npm yet, so every install is a checkout or the Claude Code plugin,
+  where SPEC §6 says `update` exits 5 and prints `git pull` anyway. `doctor` reports the update check as skipped
+  rather than pretending. When it is published, turn on the opt-in `update-*` checks in `cli-contract.json`.
+- **`--host`.** `serve` listens on 127.0.0.1 only. A deck is read off this machine's disk and shown on this
+  machine's screen, and binding wider would need the allowed-host guard Localidraw has, for no use anyone has asked
+  for. The player sends nothing anywhere.
+- **`busy` is never true.** Presenting holds nothing a restart would lose: the deck is read from disk on each
+  request and nothing is written. `busy` answers `{ busy: false, counts: {} }` so scripts can ask every one of
+  these tools the same question and get a straight answer.
+- **Log rotation and `<home>/logs/`.** There's no service writing a log.
+
+## Writing
+
+Plain, direct, British spelling, short sentences. Say what happens, not what might.

@@ -1,21 +1,54 @@
 {
   "name": "excalideck",
   "version": "0.1.0",
-  "description": "Present Excalidraw files as slide decks where shapes morph between slides — plus a builder library, a layout checker and a Claude Code skill for generating them.",
+  "description": "Present Excalidraw files as slide decks where shapes morph between slides \u2014 plus a builder library, a layout checker and a Claude Code skill for generating them.",
   "type": "module",
-  "bin": { "excalideck": "bin/excalideck" },
+  "bin": {
+    "excalideck": "bin/excalideck"
+  },
   "main": "lib/excalideck.mjs",
-  "exports": { ".": "./lib/excalideck.mjs", "./check": "./src/check.js", "./scene": "./src/scene.js" },
-  "files": ["bin", "cli", "lib", "src", "player", "skills", "examples", ".claude-plugin"],
+  "exports": {
+    ".": "./lib/excalideck.mjs",
+    "./check": "./src/check.js",
+    "./scene": "./src/scene.js"
+  },
+  "files": [
+    "bin",
+    "cli",
+    "lib",
+    "src",
+    "player",
+    "skills",
+    "examples",
+    ".claude-plugin",
+    "AGENTS.md"
+  ],
   "scripts": {
     "test": "node --test test/*.test.mjs",
     "build:example": "node examples/snapline/build.mjs",
-    "check:example": "node bin/excalideck check examples/snapline/snapline.excalidraw"
+    "check:example": "node bin/excalideck check examples/snapline/snapline.excalidraw",
+    "conformance": "cli-conformance"
   },
-  "keywords": ["excalidraw", "slides", "presentation", "architecture", "diagrams", "animation", "claude-code"],
+  "keywords": [
+    "excalidraw",
+    "slides",
+    "presentation",
+    "architecture",
+    "diagrams",
+    "animation",
+    "claude-code"
+  ],
   "author": "Ed Spencer",
   "license": "MIT",
-  "repository": { "type": "git", "url": "https://github.com/edspencer/excalideck.git" },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/edspencer/excalideck.git"
+  },
   "homepage": "https://edspencer.github.io/excalideck/",
-  "engines": { "node": ">=20.6" }
+  "engines": {
+    "node": ">=20.6"
+  },
+  "devDependencies": {
+    "@edspencer/cli-conformance": "^0.2.1"
+  }
 }

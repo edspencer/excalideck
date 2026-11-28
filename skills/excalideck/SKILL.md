@@ -24,6 +24,11 @@ Tools (the `excalideck` command is on PATH when this plugin is enabled; otherwis
 | `excalideck serve talk.excalidraw --open` | present it in a browser; reloads on change |
 | `excalideck dev talk.mjs` | for the user: rebuild + check + live-reload on every save |
 | `excalideck record talk.excalidraw` | a `.webm` video of the deck playing through |
+| `excalideck doctor` | when something won't run: one line per check, with a fix under each failure |
+
+Every command takes `--help`. Errors are `excalideck: <message>` on stderr, and the exit codes are the usual
+ones: 0 fine, 1 failed, 2 a usage error (including a flag on a command that can't act on it). `check` exits 1
+when a slide has an error, so you can gate on it.
 
 `render` and `record` need Playwright (`npm i -D playwright && npx playwright install chromium`, or a global
 install). If it isn't available and you have a browser tool, `serve` the deck and open

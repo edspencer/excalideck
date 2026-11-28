@@ -8,6 +8,7 @@
 //   • Highlight: redraw the same layout with most things at low opacity and one path in red.
 //   • Clones: three boxes with the same label where there used to be one.
 //   • `camera`: a frame placed far away on the canvas.
+// (Your own talk imports "excalideck"; this one lives inside the repo, so it points at lib/ directly.)
 import { Deck, PALETTE } from "../../lib/excalideck.mjs";
 
 const deck = new Deck();

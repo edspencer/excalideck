@@ -113,13 +113,22 @@ git clone https://github.com/edspencer/excalideck && cd excalideck && npm link  
 | `excalideck new talk` | starter script `talk.mjs` + `talk.excalidraw` |
 | `excalideck build talk.mjs` | run the script, then check the result |
 | `excalideck dev talk.mjs` | rebuild and check on save, and serve with live reload |
-| `excalideck check deck.excalidraw` | layout problems per slide + what each transition will do (`--json` available) |
-| `excalideck serve deck.excalidraw` | present it at `http://127.0.0.1:5190` (reloads on change) |
+| `excalideck check deck.excalidraw` | layout problems per slide + what each transition will do (`--json`, `--verbose`) |
+| `excalideck serve deck.excalidraw` | present it at `http://127.0.0.1:5190` (reloads on change; `-o` opens a browser) |
 | `excalideck render deck.excalidraw` | PNG per slide + `sheet.png` with all of them * |
 | `excalideck record deck.excalidraw` | a `.webm` of the deck playing through * |
+| `excalideck doctor` | can it run here? One line per check, a fix under each failure (`--json`) |
+| `excalideck busy` | is the one running here busy? For scripts (`--json`) |
+
+`excalideck` on its own serves the one deck in the folder, or the bundled example if there isn't one, so
+`npx excalideck` shows you what this does. `excalideck <command> --help` explains one command.
 
 \* needs Playwright: `npm i -D playwright && npx playwright install chromium` (a global install works too).
 Everything else has no dependencies. Requires Node 20.6+.
+
+It follows [Ed's CLI contract 1.0](https://github.com/edspencer/cli-contract): the same commands, flags, exit
+codes and output as his other local tools, checked in CI by `npx cli-conformance`. `AGENTS.md` lists the parts
+that don't apply (there's no `service` or `update`: a deck presenter is started for a talk and stopped after it).
 
 **Player keys:** → / Space / PageDown next (clickers work) · ← back · 1–9 jump · **O** overview of the whole
 board · **R** replay a transition · **T** / **A** try a different transition / appear style live · **S** slow

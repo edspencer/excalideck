@@ -1,216 +1,350 @@
-// excalideck CLI. No dependencies; `render` and `record` use Playwright if it is installed.
-import http from "node:http";
-import { readFileSync, writeFileSync, existsSync, statSync, mkdirSync, watch, rmSync } from "node:fs";
-import { resolve, dirname, basename, extname, join, relative } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
-import { spawn, execFile } from "node:child_process";
-import { createRequire } from "node:module";
+// The excalideck CLI. It follows Ed's CLI contract 1.0 (https://github.com/edspencer/cli-contract): `serve` is the
+// foreground name and the default, flags belong to their commands, errors are `excalideck: <message>` on stderr
+// with the usage after them, and the exit codes are the shared ones. See AGENTS.md for the parts left out.
+import { existsSync, readFileSync, readdirSync, statSync, watch, writeFileSync } from "node:fs";
+import { basename, dirname, join, relative, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { spawn } from "node:child_process";
 import { check, formatReport } from "../src/check.js";
+import { EXIT } from "../src/contract/exit-codes.js";
+import { createOutput, exitQuietlyOnEpipe, reportUsageError, UsageError } from "../src/contract/output.js";
+import { runBusyCommand } from "../src/contract/busy-client.js";
+import { DOCTOR_HELP, DOCTOR_USAGE, parseDoctorArgs, runDoctor } from "./doctor.mjs";
+import { runRecord, runRender } from "./media.mjs";
+import { openBrowser, serveDeck } from "./serve.mjs";
+import { DEFAULT_PORT, EXAMPLE_DECK, home, NAME, ROOT, VERSION } from "./paths.mjs";
 
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const VERSION = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version;
+/** The command names, which win over a deck file of the same name (SPEC §1): that file is given as ./check. */
+const COMMANDS = ["serve", "new", "build", "dev", "check", "render", "record", "busy", "doctor", "help"];
 
-const HELP = `excalideck ${VERSION} — present Excalidraw files as morphing slide decks
+const USAGE = `Usage: excalideck [serve] [deck.excalidraw] [--port <n>] [-o] [-q]
+       excalideck new <name> · build <talk.mjs> · dev <talk.mjs|deck.excalidraw>
+       excalideck check <deck.excalidraw> [--json] [--verbose]
+       excalideck render <deck.excalidraw> [--out <dir>] [--frame <n>] [--scale <n>]
+       excalideck record <deck.excalidraw> [--out <file.webm>] [--width <n>] [--hold <ms>]
+       excalideck busy [--json]
+       excalideck doctor [--json] [--offline]
+       excalideck --help | --version
+`;
 
-  excalideck new <name>              start a talk: writes <name>.mjs (a builder script) and builds it
-  excalideck build <talk.mjs>        run the script (it may \`import { Deck } from "excalideck"\`), then check the result
-  excalideck dev <talk.mjs|.excalidraw>   rebuild + check on every save, and serve with live reload
-  excalideck check <file.excalidraw> [--json] [--verbose]
-                                     layout problems per slide + what each transition will do
-  excalideck serve <file.excalidraw> [--port N] [--open]
-                                     present it in the browser (reloads when the file changes)
-  excalideck render <file.excalidraw> [--out dir] [--frame N] [--scale 1]
-                                     PNG of every slide + sheet.png (all slides on one image). Needs Playwright
-  excalideck record <file.excalidraw> [--out talk.webm] [--width 1280]
-                                     video of the whole deck playing through. Needs Playwright
+const HELP = `excalideck ${VERSION}: present Excalidraw files as slide decks that morph between frames
 
-  Player keys: → next · ← back · O overview · R replay · T/A try other transitions/appear styles · ? help
-  Docs: https://github.com/edspencer/excalideck`;
+Usage: excalideck [serve] [deck.excalidraw] [options]
 
-const args = process.argv.slice(2);
-const cmd = args.shift();
-const flag = (name, def) => { const i = args.indexOf(`--${name}`); if (i < 0) return def; const v = args[i + 1]; args.splice(i, v && !v.startsWith("--") ? 2 : 1); return v && !v.startsWith("--") ? v : true; };
+  serve             present a deck in the browser, until Ctrl-C. It's the default: \`excalideck deck.excalidraw\`
+                    is \`excalideck serve deck.excalidraw\`. With no deck, the one .excalidraw file here; with
+                    none here, the bundled example. The page reloads when the file changes. A deck named like a
+                    command (check, render, …) is given as ./check.
+  new <name>        start a talk: writes <name>.mjs, a script that builds <name>.excalidraw.
+  build <talk.mjs>  run the script, then check what it wrote. Re-run it after every edit.
+  dev <talk.mjs>    build, check and serve, then do it again on every save.
+  check <deck>      layout problems slide by slide, and what each transition will morph. --json, --verbose.
+  render <deck>     a PNG per slide, plus sheet.png with all of them. Needs Playwright.
+  record <deck>     a .webm of the deck playing through. Needs Playwright.
+  busy [--json]     is the one running here busy? Exits 0 (no), 75 (yes) or 3 (nothing is running).
+  doctor            check excalideck can run here, with a fix for each problem. --json, --offline.
 
+Options:
+  --port <n>        the port to serve on (default ${DEFAULT_PORT})
+  -o, --open        open it in your browser, once it answers
+  -q, --quiet       print only the first line, \`excalideck <version>: <url>\`
+  -v, --version     print the version
+  -h, --help        print this; \`excalideck <command> --help\` for one command
+
+Player keys: → next · ← back · 1-9 jump · O overview · R replay · T/A other transitions and appear styles ·
+S slow motion · L load another file · F full screen · ? all keys.
+
+It listens on 127.0.0.1 only, and reads the deck from disk: nothing is uploaded anywhere. While it runs,
+~/.excalideck/runtime.json says where it is. Docs: https://github.com/edspencer/excalideck
+`;
+
+const SERVE_USAGE = `Usage: excalideck [serve] [deck.excalidraw] [--port <n>] [-o|--open] [-q|--quiet]
+`;
+const NEW_USAGE = `Usage: excalideck new <name>
+`;
+const BUILD_USAGE = `Usage: excalideck build <talk.mjs>
+`;
+const DEV_USAGE = `Usage: excalideck dev <talk.mjs|deck.excalidraw> [--port <n>] [-o|--open]
+`;
+const CHECK_USAGE = `Usage: excalideck check [deck.excalidraw] [--json] [--verbose]
+`;
+const RENDER_USAGE = `Usage: excalideck render [deck.excalidraw] [--out <dir>] [--frame <n>] [--scale <n>]
+`;
+const RECORD_USAGE = `Usage: excalideck record [deck.excalidraw] [--out <file.webm>] [--width <n>] [--hold <ms>]
+`;
+const BUSY_USAGE = `Usage: excalideck busy [--json]
+`;
+
+const BUSY_HELP = `excalideck busy: is the excalideck running here busy?
+
+${BUSY_USAGE}
+  --json            one JSON document on stdout
+
+Presenting holds nothing that a restart would lose, so a running excalideck is never busy: this exits 0 while
+one is presenting, and 3 when none is. It's here so scripts can ask every one of these tools the same question.
+It finds the one running here through ~/.excalideck/runtime.json.
+`;
+
+const CHECK_HELP = `excalideck check: what's wrong with a deck, and what it will do between slides.
+
+${CHECK_USAGE}
+  --json            one JSON document on stdout
+  --verbose         every finding, including the small ones, and full lists
+
+Per slide: labels that don't fit their box, overlapping boxes, arrows crossing a box, text too small to read.
+Per transition: what morphs, what re-attaches, what clones, what enters and what leaves. It exits 1 if any
+slide has an error, so it can gate a build.
+`;
+
+/** Which flags each command takes. A flag on a command that can't act on it is a usage error (SPEC §1). */
+const FLAGS = {
+  serve: { port: "number", open: "bool", quiet: "bool" },
+  dev: { port: "number", open: "bool", quiet: "bool" },
+  check: { json: "bool", verbose: "bool" },
+  render: { out: "string", frame: "number", scale: "number" },
+  record: { out: "string", width: "number", hold: "number" },
+  busy: { json: "bool" },
+  doctor: { json: "bool", offline: "bool" },
+  new: {},
+  build: {},
+};
+const SHORT = { o: "open", q: "quiet" };
+
+const out = createOutput({ tool: NAME });
+exitQuietlyOnEpipe();
+
+/** The usage printed after a usage error: the command's own, once we know which command it is. */
+let usage = USAGE;
+
+// ── parsing ───────────────────────────────────────────────────────────────────
+
+function whyNotMine(key, command) {
+  const owner = Object.entries(FLAGS).find(([c, table]) => c !== command && table[key]);
+  if (owner) return `\`${command}\` has no --${key}; that's \`excalideck ${owner[0]} --${key}\``;
+  return `unknown option --${key}`;
+}
+
+/** Reads one command's arguments. Returns "help", or `{ values, positionals }`. Throws UsageError. */
+function parseFlags(args, command) {
+  const table = FLAGS[command] ?? {};
+  const values = {}, positionals = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === "-h" || a === "--help") return "help";
+    if (a === "-v" || a === "--version") return "version";
+    if (a === "--") { positionals.push(...args.slice(i + 1)); break; }
+    let key, inline;
+    if (a.startsWith("--")) {
+      const eq = a.indexOf("=");
+      key = eq < 0 ? a.slice(2) : a.slice(2, eq);
+      if (eq >= 0) inline = a.slice(eq + 1);
+    } else if (/^-[A-Za-z]$/.test(a)) {
+      key = SHORT[a.slice(1)];
+      if (key === undefined) throw new UsageError(`unknown option ${a}`);
+    } else if (a.startsWith("-") && a !== "-") {
+      throw new UsageError(`unknown option ${a}`);
+    } else {
+      positionals.push(a);
+      continue;
+    }
+    const type = table[key];
+    if (type === undefined) throw new UsageError(whyNotMine(key, command));
+    if (type === "bool") {
+      if (inline !== undefined) throw new UsageError(`--${key} takes no value`);
+      values[key] = true;
+      continue;
+    }
+    const raw = inline ?? args[++i];
+    if (raw === undefined || raw === "") throw new UsageError(`--${key} needs ${type === "number" ? "a number" : "a value"}`);
+    if (type === "number") {
+      const n = Number(raw);
+      if (!Number.isFinite(n)) throw new UsageError(`--${key} needs a number (got ${raw})`);
+      values[key] = n;
+    } else values[key] = raw;
+  }
+  return { values, positionals };
+}
+
+const only = (positionals, what, command) => {
+  if (positionals.length > 1) throw new UsageError(`\`${command}\` takes one ${what} (got ${positionals.length})`);
+  return positionals[0];
+};
+
+/** The deck to work on: the one named, the one .excalidraw file here, or (serving) the bundled example. */
+function resolveDeck(given, { example = false } = {}) {
+  if (given !== undefined) {
+    const file = resolve(given);
+    if (!existsSync(file) || !statSync(file).isFile()) throw new UsageError(`no such file: ${given}`);
+    return file;
+  }
+  let here = [];
+  try { here = readdirSync(process.cwd()).filter((f) => f.endsWith(".excalidraw")).sort(); } catch { /* unreadable cwd */ }
+  if (here.length === 1) return resolve(here[0]);
+  if (here.length > 1) throw new UsageError(`there are ${here.length} decks here (${here.slice(0, 4).join(", ")}${here.length > 4 ? ", …" : ""}); name the one you mean`);
+  if (example) return EXAMPLE_DECK;
+  throw new UsageError("there's no .excalidraw file here; name the deck");
+}
 
 // ── commands ──────────────────────────────────────────────────────────────────
 
-async function cmdCheck() {
-  const json = flag("json", false), verbose = flag("verbose", false);
-  const file = need(args[0], "check <file.excalidraw>");
-  const r = check(JSON.parse(readFileSync(file, "utf8")));
-  console.log(json ? JSON.stringify(r, null, 2) : formatReport(r, { verbose }));
-  process.exit(r.errors ? 1 : 0);
-}
-
-async function cmdServe() {
-  const port = +flag("port", 5190), open = flag("open", false);
-  const file = need(args[0], "serve <file.excalidraw>");
-  const { url } = await startServer(resolve(file), port);
-  const full = `${url}&watch`;
-  console.log(`presenting ${relative(process.cwd(), resolve(file))}\n  ${full}\n(reloads when the file changes · Ctrl+C to stop)`);
-  if (open) openBrowser(full);
-}
-
-async function cmdBuild() {
-  const script = resolve(need(args[0], "build <talk.mjs>"));
-  if (!(await runNode(script))) process.exit(1);
-  const deckFile = script.replace(/\.(mjs|js)$/, ".excalidraw");
-  if (!existsSync(deckFile)) { console.log(`(no ${basename(deckFile)} written — does the script call deck.save()?)`); return; }
-  const r = check(JSON.parse(readFileSync(deckFile, "utf8")));
-  console.log(formatReport(r));
-  process.exit(r.errors ? 1 : 0);
-}
-
-async function cmdNew() {
-  const name = need(args[0], "new <name>").replace(/\.(mjs|js|excalidraw)$/, "");
-  const script = resolve(`${name}.mjs`);
-  if (existsSync(script)) die(`${script} already exists`);
-  writeFileSync(script, TEMPLATE.replace(/__NAME__/g, basename(name)));
-  await runNode(script);
-  console.log(`\nwrote ${relative(process.cwd(), script)} and ${basename(name)}.excalidraw\nedit it, then: excalideck build ${relative(process.cwd(), script)}   (or: excalideck dev ${relative(process.cwd(), script)})`);
-}
-
-async function cmdDev() {
-  const input = resolve(need(args[0], "dev <talk.mjs|file.excalidraw>"));
-  const port = +flag("port", 5190), open = flag("open", false);
-  const isScript = /\.(mjs|js)$/.test(input);
-  const deckFile = isScript ? input.replace(/\.(mjs|js)$/, ".excalidraw") : input;
-  const rebuild = async () => {
-    if (isScript) { const ok = await runNode(input); if (!ok) return; }
-    if (existsSync(deckFile)) { const r = check(JSON.parse(readFileSync(deckFile, "utf8"))); console.log(formatReport(r)); }
-  };
-  await rebuild();
-  const { url } = await startServer(deckFile, port);
-  console.log(`\npresenting ${url}&watch\nwatching ${relative(process.cwd(), input)} — save to rebuild`);
-  if (open) openBrowser(`${url}&watch`);
-  let t; watch(input, () => { clearTimeout(t); t = setTimeout(() => { console.log(`\n── ${new Date().toLocaleTimeString()} rebuild`); rebuild(); }, 150); });
-}
-
-async function cmdRender() {
-  const file = resolve(need(args[0], "render <file.excalidraw>"));
-  const out = resolve(flag("out", file.replace(/\.excalidraw$/, "") + "-slides"));
-  const only = flag("frame", null), scale = +flag("scale", 1);
-  const pw = await playwright();
-  mkdirSync(out, { recursive: true });
-  const srv = await startServer(file, 0, out);
-  const browser = await pw.chromium.launch();
-  const data = JSON.parse(readFileSync(file, "utf8"));
-  const frames = data.elements.filter((e) => e.type === "frame" && !e.isDeleted);
-  const W = frames[0]?.width ?? 1600, H = frames[0]?.height ?? 900;
-  const page = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: scale });
-  const count = await gotoFrame(page, srv.url, 1);
-  const list = only ? [+only] : Array.from({ length: count }, (_, i) => i + 1);
-  const names = [];
-  for (const n of list) {
-    if (n !== 1 || only) await gotoFrame(page, srv.url, n);
-    const name = `${String(n).padStart(2, "0")}.png`;
-    await page.screenshot({ path: join(out, name) });
-    names.push(name);
-    console.log(`  ${join(relative(process.cwd(), out), name)}`);
-  }
-  if (!only && names.length > 1) { // contact sheet: every slide on one image
-    const cols = names.length <= 4 ? 2 : 3, tw = 800, th = Math.round((tw * H) / W);
-    await page.setViewportSize({ width: cols * (tw + 16) + 16, height: Math.ceil(names.length / cols) * (th + 44) + 16 });
-    await page.setContent(`<body style="margin:0;padding:8px;background:#f1f3f5;font:16px system-ui;display:flex;flex-wrap:wrap">${names.map((nm, i) =>
-      `<figure style="margin:8px;width:${tw}px"><img src="${srv.base}/out/${nm}" style="width:${tw}px;height:${th}px;display:block;background:#fff;box-shadow:0 1px 4px #0002"><figcaption style="padding-top:4px;color:#495057">${i + 1}</figcaption></figure>`).join("")}</body>`);
-    await page.waitForLoadState("networkidle");
-    await page.screenshot({ path: join(out, "sheet.png"), fullPage: true });
-    console.log(`  ${join(relative(process.cwd(), out), "sheet.png")}  ← all slides on one image`);
-  }
-  await browser.close(); srv.close();
-}
-
-async function cmdRecord() {
-  const file = resolve(need(args[0], "record <file.excalidraw>"));
-  const out = resolve(flag("out", file.replace(/\.excalidraw$/, ".webm")));
-  const width = +flag("width", 1280), height = Math.round((width * 9) / 16), hold = +flag("hold", 1200);
-  const pw = await playwright();
-  const srv = await startServer(file, 0);
-  const browser = await pw.chromium.launch();
-  const dir = join(dirname(out), ".excalideck-rec");
-  const ctx = await browser.newContext({ viewport: { width, height }, recordVideo: { dir, size: { width, height } } });
-  const page = await ctx.newPage();
-  const t0 = Date.now(), at = () => ((Date.now() - t0) / 1000).toFixed(1).padStart(5);
-  await page.goto(srv.url);
-  const count = await page.evaluate(() => window.__deck.ready);
-  const settle = async () => { await page.waitForFunction(() => !window.__deck.busy, null, { timeout: 30000 }); await page.waitForTimeout(hold); };
-  console.log(`  ${at()}s  slide 1/${count}`);
-  await settle();
-  for (let i = 1; i < count; i++) { console.log(`  ${at()}s  slide ${i + 1}/${count}`); await page.keyboard.press("ArrowRight"); await page.waitForTimeout(100); await settle(); }
-  const video = page.video(); await ctx.close(); await video.saveAs(out); await video.delete();
-  rmSync(dir, { recursive: true, force: true });
-  await browser.close(); srv.close();
-  console.log(`  ${at()}s  end\nwrote ${relative(process.cwd(), out)}  (times are approximate; to convert: ffmpeg -i ${basename(out)} -c:v libx264 -pix_fmt yuv420p ${basename(out, ".webm")}.mp4)`);
-}
-
-// ── helpers ───────────────────────────────────────────────────────────────────
-
-function need(v, usage) { if (!v) die(`usage: excalideck ${usage}`); return v; }
-function die(msg) { console.error(msg); process.exit(1); }
-
 function runNode(script) {
   return new Promise((res) => {
-    const p = spawn(process.execPath, ["--import", pathToFileURL(join(ROOT, "cli", "register.mjs")).href, script], { stdio: "inherit", cwd: dirname(script) });
+    const p = spawn(process.execPath, ["--import", pathToFileURL(join(ROOT, "cli", "register.mjs")).href, script],
+      { stdio: "inherit", cwd: dirname(script) });
     p.on("exit", (code) => res(code === 0));
   });
 }
 
-async function gotoFrame(page, url, n) {
-  await page.goto(`${url}&static&frame=${n}`);
-  const count = await page.evaluate(() => window.__deck.ready);
-  await page.evaluate(() => document.fonts.ready);
-  await page.waitForTimeout(150);
-  return count;
+/** Runs a builder script, then checks what it wrote. Returns the exit code. */
+async function buildScript(script, { quiet = false } = {}) {
+  if (!existsSync(script)) return out.error(`no such file: ${relative(process.cwd(), script)}`);
+  if (!(await runNode(script))) return out.error(`${basename(script)} failed`);
+  const deckFile = script.replace(/\.(mjs|js)$/, ".excalidraw");
+  if (!existsSync(deckFile)) return out.error(`${basename(script)} wrote no ${basename(deckFile)} — does it call deck.save()?`);
+  const report = check(JSON.parse(readFileSync(deckFile, "utf8")));
+  if (!quiet) out.say(formatReport(report));
+  return report.errors ? EXIT.FAILED : EXIT.OK;
 }
 
-async function playwright() {
-  const tries = [process.cwd(), ROOT];
-  try { // also accept a global install (npm i -g playwright, or the one bundled with @playwright/mcp)
-    const g = (await new Promise((r) => execFile("npm", ["root", "-g"], (e, out) => r(e ? "" : out.trim()))));
-    if (g) tries.push(join(g, "x"), join(g, "@playwright", "mcp", "x"));
-  } catch {}
-  for (const from of tries) for (const name of ["playwright", "playwright-core"]) {
-    try { const m = await import(pathToFileURL(createRequire(join(from, "x.js")).resolve(name)).href); return m.default ?? m; } catch {}
+async function cmdNew(args) {
+  const parsed = parseFlags(args, "new");
+  if (parsed === "help") { out.say(NEW_USAGE.trimEnd()); return EXIT.OK; }
+  const given = only(parsed.positionals, "name", "new");
+  if (given === undefined) throw new UsageError("new needs a name: excalideck new my-talk");
+  const name = given.replace(/\.(mjs|js|excalidraw)$/, "");
+  const script = resolve(`${name}.mjs`);
+  if (existsSync(script)) return out.error(`${relative(process.cwd(), script)} already exists`);
+  writeFileSync(script, TEMPLATE.replace(/__NAME__/g, basename(name)));
+  const code = await buildScript(script, { quiet: true });
+  out.say(`wrote ${relative(process.cwd(), script)} and ${basename(name)}.excalidraw`);
+  out.say(`edit it, then: excalideck build ${relative(process.cwd(), script)}   (or: excalideck dev ${relative(process.cwd(), script)})`);
+  return code;
+}
+
+async function cmdBuild(args) {
+  const parsed = parseFlags(args, "build");
+  if (parsed === "help") { out.say(BUILD_USAGE.trimEnd()); return EXIT.OK; }
+  const given = only(parsed.positionals, "script", "build");
+  if (given === undefined) throw new UsageError("build needs a script: excalideck build my-talk.mjs");
+  if (!/\.(mjs|js)$/.test(given)) throw new UsageError(`build takes the .mjs script, not the deck (try: excalideck build ${given.replace(/\.excalidraw$/, ".mjs")})`);
+  return buildScript(resolve(given));
+}
+
+function cmdCheck(args) {
+  const parsed = parseFlags(args, "check");
+  if (parsed === "help") { out.say(CHECK_HELP.trimEnd()); return EXIT.OK; }
+  const file = resolveDeck(only(parsed.positionals, "deck", "check"));
+  const json = parsed.values.json === true;
+  const report = check(JSON.parse(readFileSync(file, "utf8")));
+  const o = json ? createOutput({ tool: NAME, json: true }) : out;
+  if (json) o.result(report);
+  else o.say(formatReport(report, { verbose: parsed.values.verbose === true }));
+  return report.errors ? EXIT.FAILED : EXIT.OK;
+}
+
+async function cmdServe(args) {
+  const parsed = parseFlags(args, "serve");
+  if (parsed === "help") { out.say(HELP.trimEnd()); return EXIT.OK; }
+  if (parsed === "version") { out.say(VERSION); return EXIT.OK; }
+  const deckFile = resolveDeck(only(parsed.positionals, "deck", "serve"), { example: true });
+  return serveDeck({
+    deckFile, port: parsed.values.port ?? DEFAULT_PORT, open: parsed.values.open === true,
+    quiet: parsed.values.quiet === true, out,
+    ...(deckFile === EXAMPLE_DECK ? {
+      label: "the bundled example (Snapline)",
+      note: "No deck here, so this is the bundled example. `excalideck new my-talk` starts your own.",
+    } : {}),
+  });
+}
+
+async function cmdDev(args) {
+  const parsed = parseFlags(args, "dev");
+  if (parsed === "help") { out.say(DEV_USAGE.trimEnd()); return EXIT.OK; }
+  const given = only(parsed.positionals, "script or deck", "dev");
+  if (given === undefined) throw new UsageError("dev needs a script or a deck: excalideck dev my-talk.mjs");
+  const input = resolve(given);
+  if (!existsSync(input)) throw new UsageError(`no such file: ${given}`);
+  const isScript = /\.(mjs|js)$/.test(input);
+  const deckFile = isScript ? input.replace(/\.(mjs|js)$/, ".excalidraw") : input;
+  if (isScript) await buildScript(input);
+  else out.say(formatReport(check(JSON.parse(readFileSync(deckFile, "utf8")))));
+  const code = await serveDeck({
+    deckFile, port: parsed.values.port ?? DEFAULT_PORT, open: parsed.values.open === true,
+    quiet: parsed.values.quiet === true, out,
+    note: `Watching ${relative(process.cwd(), input)} — save to rebuild.`,
+  });
+  if (code !== undefined) return code;
+  let t;
+  watch(input, () => {
+    clearTimeout(t);
+    t = setTimeout(async () => {
+      out.warn(`\n── ${new Date().toLocaleTimeString()} rebuild`);
+      if (isScript) await buildScript(input);
+      else out.say(formatReport(check(JSON.parse(readFileSync(deckFile, "utf8")))));
+    }, 150);
+  });
+  return undefined;
+}
+
+function cmdRender(args) {
+  const parsed = parseFlags(args, "render");
+  if (parsed === "help") { out.say(RENDER_USAGE.trimEnd()); return EXIT.OK; }
+  const deckFile = resolveDeck(only(parsed.positionals, "deck", "render"));
+  return runRender({
+    deckFile,
+    out: resolve(parsed.values.out ?? `${deckFile.replace(/\.excalidraw$/, "")}-slides`),
+    frame: parsed.values.frame, scale: parsed.values.scale ?? 1,
+  }, out);
+}
+
+function cmdRecord(args) {
+  const parsed = parseFlags(args, "record");
+  if (parsed === "help") { out.say(RECORD_USAGE.trimEnd()); return EXIT.OK; }
+  const deckFile = resolveDeck(only(parsed.positionals, "deck", "record"));
+  return runRecord({
+    deckFile,
+    out: resolve(parsed.values.out ?? deckFile.replace(/\.excalidraw$/, ".webm")),
+    width: parsed.values.width ?? 1280, hold: parsed.values.hold ?? 1200,
+  }, out);
+}
+
+function cmdBusy(args) {
+  const parsed = parseFlags(args, "busy");
+  if (parsed === "help") { out.say(BUSY_HELP.trimEnd()); return EXIT.OK; }
+  if (parsed.positionals.length) throw new UsageError(`\`busy\` takes no argument (got ${parsed.positionals[0]})`);
+  const json = parsed.values.json === true;
+  return runBusyCommand({ home: home(), name: NAME, out: json ? createOutput({ tool: NAME, json: true }) : out });
+}
+
+function cmdDoctor(args) {
+  const parsed = parseDoctorArgs(args, UsageError);
+  if (parsed === "help") { out.say(DOCTOR_HELP.trimEnd()); return EXIT.OK; }
+  return runDoctor(parsed, parsed.json ? createOutput({ tool: NAME, json: true }) : out);
+}
+
+// ── dispatch ──────────────────────────────────────────────────────────────────
+
+const USAGES = { serve: SERVE_USAGE, new: NEW_USAGE, build: BUILD_USAGE, dev: DEV_USAGE, check: CHECK_USAGE,
+  render: RENDER_USAGE, record: RECORD_USAGE, busy: BUSY_USAGE, doctor: DOCTOR_USAGE };
+
+async function main(argv) {
+  const first = argv[0];
+  if (first === "-h" || first === "--help" || first === "help") { out.say(HELP.trimEnd()); return EXIT.OK; }
+  if (first === "-v" || first === "--version") { out.say(VERSION); return EXIT.OK; }
+  const command = first !== undefined && COMMANDS.includes(first) ? first : "serve";
+  const args = command === "serve" && first !== "serve" ? argv : argv.slice(1);
+  usage = USAGES[command] ?? USAGE;
+  switch (command) {
+    case "new": return cmdNew(args);
+    case "build": return cmdBuild(args);
+    case "dev": return cmdDev(args);
+    case "check": return cmdCheck(args);
+    case "render": return cmdRender(args);
+    case "record": return cmdRecord(args);
+    case "busy": return cmdBusy(args);
+    case "doctor": return cmdDoctor(args);
+    default: return cmdServe(args);
   }
-  die(`This command needs Playwright:\n  npm install -D playwright && npx playwright install chromium\n` +
-    `Or use any browser tool: run \`excalideck serve <file>\` and open <url>&static&frame=N to see slide N.`);
-}
-
-const MIME = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json",
-  ".excalidraw": "application/json", ".woff2": "font/woff2", ".png": "image/png", ".svg": "image/svg+xml", ".gif": "image/gif", ".webm": "video/webm" };
-
-/** Serves the player from this package and the deck file at /deck.excalidraw. */
-function startServer(deckFile, port, outDir) {
-  const server = http.createServer((req, res) => {
-    const u = new URL(req.url, "http://x");
-    let p = decodeURIComponent(u.pathname);
-    let fsPath;
-    if (p === "/" ) { res.writeHead(302, { location: "/player/?file=/deck.excalidraw" }); return res.end(); }
-    if (p === "/deck.excalidraw") fsPath = deckFile;
-    else if (outDir && p.startsWith("/out/")) fsPath = join(outDir, basename(p));
-    else if (p.startsWith("/media/") && deckFile) fsPath = join(dirname(deckFile), p.slice(7)); // images next to the deck
-    else fsPath = join(ROOT, p);
-    if (!fsPath.startsWith(ROOT) && fsPath !== deckFile && !(outDir && fsPath.startsWith(outDir)) && !fsPath.startsWith(dirname(deckFile))) { res.writeHead(403); return res.end(); }
-    if (existsSync(fsPath) && statSync(fsPath).isDirectory()) fsPath = join(fsPath, "index.html");
-    if (!existsSync(fsPath)) { res.writeHead(404); return res.end("not found"); }
-    res.writeHead(200, { "content-type": MIME[extname(fsPath)] || "application/octet-stream", "cache-control": "no-store" });
-    res.end(readFileSync(fsPath));
-  });
-  return new Promise((res, rej) => {
-    const tryListen = (pt) => {
-      server.once("error", (e) => { if (e.code === "EADDRINUSE" && pt) tryListen(pt + 1); else rej(e); });
-      server.listen(pt, "127.0.0.1", () => {
-        const base = `http://127.0.0.1:${server.address().port}`;
-        res({ base, url: `${base}/player/?file=/deck.excalidraw`, close: () => server.close() });
-      });
-    };
-    tryListen(port);
-  });
-}
-
-function openBrowser(url) {
-  const c = process.platform === "darwin" ? "open" : process.platform === "win32" ? "start" : "xdg-open";
-  execFile(c, [url], () => {});
 }
 
 const TEMPLATE = `// __NAME__ — an excalideck talk.  Build: excalideck build __NAME__.mjs   Present: excalideck serve __NAME__.excalidraw
@@ -239,8 +373,7 @@ const deck = new Deck();
   const f = deck.frame("Inside", { transition: "zoom", appear: "pop" });
   f.title("Inside");
   const user = f.box("User", { x: 40, y: 400, shape: "ellipse", color: "orange" });
-  const region = { x: 300, y: 160, w: 860, h: 600 };
-  f.region("Our System", region);                       // same label as the box → it grows into this
+  f.region("Our System", { x: 300, y: 160, w: 860, h: 600 });   // same label as the box → it grows into this
   const web = f.box("Web Frontend", { x: 360, y: 410 });
   const api = f.box("API", { x: 640, y: 410, color: "green" });
   const db = f.box("Database", { x: 640, y: 590, shape: "ellipse", color: "violet" });
@@ -251,9 +384,11 @@ const deck = new Deck();
 deck.save(new URL("./__NAME__.excalidraw", import.meta.url).pathname);
 `;
 
-// ── dispatch (last, so every constant above is initialised) ──────────────────
-const commands = { new: cmdNew, build: cmdBuild, dev: cmdDev, check: cmdCheck, serve: cmdServe, render: cmdRender, record: cmdRecord };
-if (!cmd || cmd === "help" || cmd === "--help" || cmd === "-h") { console.log(HELP); process.exit(0); }
-if (cmd === "--version" || cmd === "-v") { console.log(VERSION); process.exit(0); }
-if (!commands[cmd]) { console.error(`unknown command "${cmd}"\n\n${HELP}`); process.exit(1); }
-await commands[cmd]();
+// Last, so TEMPLATE and every constant above it is initialised before a command runs.
+try {
+  const code = await main(process.argv.slice(2));
+  if (code !== undefined) process.exitCode = code;
+} catch (err) {
+  if (err instanceof UsageError) process.exitCode = reportUsageError(out, err, usage);
+  else { out.error(err.message); process.exitCode = EXIT.FAILED; }
+}

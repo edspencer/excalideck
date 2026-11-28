@@ -1,0 +1,77 @@
+// `excalideck serve`: present a deck, until Ctrl-C. It follows the CLI contract (SPEC §3, §4, §8): the first
+// stdout line is `excalideck <version>: <url>`, ~/.excalideck/runtime.json says where it is, and it stops cleanly
+// on SIGTERM.
+import { execFile } from "node:child_process";
+import { relative } from "node:path";
+import { EXIT } from "../src/contract/exit-codes.js";
+import { removeRuntimeFile, writeRuntimeFile } from "../src/contract/runtime-file.js";
+import { waitForReady } from "../src/contract/health.js";
+import { createServer, HOST, listen } from "./server.mjs";
+import { home, NAME, ROOT, VERSION } from "./paths.mjs";
+
+export function openBrowser(url) {
+  const c = process.platform === "darwin" ? "open" : process.platform === "win32" ? "start" : "xdg-open";
+  execFile(c, [url], () => {});
+}
+
+/**
+ * Starts the server and keeps running. Resolves with an exit code if it ends there (a port in use), or undefined
+ * once it's serving.
+ * @param {object} o  deckFile, port, open, quiet, out, note (an extra stderr line, e.g. from `dev`)
+ */
+export async function serveDeck(o) {
+  const { server } = createServer({ root: ROOT, version: VERSION, deckFile: o.deckFile, watch: true });
+  let listening;
+  try {
+    listening = await listen(server, o.port);
+  } catch (err) {
+    if (err.code !== "EADDRINUSE") throw err;
+    return o.out.error(`port ${o.port} is in use: is excalideck already running? (try --port)`);
+  }
+  const { base, url, port } = listening;
+
+  // SPEC §4: how `excalideck busy` finds this instance. 0600, written once it's listening, removed on a clean stop.
+  // Not being able to write it doesn't stop it serving.
+  const dataHome = home();
+  try {
+    writeRuntimeFile(dataHome, { pid: process.pid, port, url: base, version: VERSION });
+  } catch (err) {
+    o.out.warn(`${NAME}: couldn't write ${dataHome}/runtime.json (${err.message}); presenting anyway.`);
+  }
+  process.on("exit", () => { try { removeRuntimeFile(dataHome); } catch { /* it's going anyway */ } });
+
+  // The banner is the first line on stdout (SPEC §3). --quiet prints that line alone.
+  process.stdout.write(`${NAME} ${VERSION}: ${base}\n`);
+  if (!o.quiet) {
+    const rel = relative(process.cwd(), o.deckFile);
+    const where = o.label ?? (rel && !rel.startsWith("..") ? rel : o.deckFile);
+    process.stdout.write([
+      `  presenting ${where}`,
+      `  listening on ${HOST}:${port} (this machine only)`,
+      "  → next · ← back · O overview · R replay · T/A other transitions · F full screen · ? keys",
+      "",
+    ].join("\n"));
+    if (o.note) process.stderr.write(`${o.note}\n`);
+  }
+
+  // Ctrl-C and SIGTERM stop it. Nothing is being written, so there's nothing to drain: close and go.
+  let stopping = false;
+  const stop = () => {
+    if (stopping) process.exit(EXIT.OK);
+    stopping = true;
+    server.close(() => { process.exitCode = EXIT.OK; });
+    setTimeout(() => process.exit(EXIT.OK), 2000).unref();
+  };
+  process.on("SIGINT", stop);
+  process.on("SIGTERM", stop);
+  // Windows has no SIGTERM: something stopping it there sends Ctrl-C or Ctrl-Break (SIGBREAK).
+  if (process.platform === "win32") process.on("SIGBREAK", stop);
+
+  if (o.open) {
+    void waitForReady({ url: base }).then((ready) => {
+      if (ready === "ready") openBrowser(url);
+      else o.warn?.(`${NAME}: ${base} didn't answer, so it wasn't opened.`);
+    });
+  }
+  return undefined;
+}

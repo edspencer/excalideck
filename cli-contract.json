@@ -1,0 +1,17 @@
+{
+  "$schema": "./node_modules/@edspencer/cli-conformance/schemas/cli-contract.schema.json",
+  "name": "excalideck",
+  "serve": { "args": ["serve", "--port", "{port}"] },
+  "env": { "EXCALIDECK_HOME": null, "EXCALIDECK_IN_DOCKER": null, "EXCALIDECK_UPDATE_HINT": null, "PORT": null },
+  "checks": {
+    "version": true,
+    "help": true,
+    "unknown-flag": true,
+    "service-status": { "skip": "no `service`: excalideck is run for a talk and stopped after it, so there's nothing to install at login (AGENTS.md)" },
+    "service-status-json": { "skip": "no `service`: see service-status" },
+    "busy": true,
+    "busy-json": true,
+    "serve-banner": true,
+    "serve-health": true
+  }
+}
