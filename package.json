@@ -1,6 +1,6 @@
 {
   "name": "excalideck",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Present Excalidraw files as slide decks where shapes morph between slides — plus a builder library, a layout checker and a Claude Code skill for generating them.",
   "type": "module",
   "bin": {

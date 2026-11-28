@@ -1,5 +1,13 @@
 # excalideck
 
+## 0.2.0
+
+### Minor Changes
+
+- [#1](https://github.com/edspencer/excalideck/pull/1) [`6b095df`](https://github.com/edspencer/excalideck/commit/6b095dfb2014b3ee34d3344cc935c45b1f33b087) Thanks [@edspencer](https://github.com/edspencer)! - **excalideck is on npm.** Install it with `npm install -g excalideck`, or try it with `npx excalideck`, which serves
+  the bundled example deck. Every release is published from GitHub Actions with a provenance attestation. Installs from
+  a checkout and the Claude Code plugin work as before.
+
 ## 0.1.0
 
 The first version, never published to npm: installed from a checkout or as the Claude Code plugin.

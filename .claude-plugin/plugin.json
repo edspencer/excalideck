@@ -1,7 +1,7 @@
 {
   "name": "excalideck",
   "displayName": "excalideck",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Build and present animated, hand-drawn architecture slide decks: Excalidraw frames as slides, with shapes that morph, zoom and draw themselves between them.",
   "author": { "name": "Ed Spencer", "url": "https://github.com/edspencer" },
   "homepage": "https://edspencer.github.io/excalideck/",
