@@ -46,9 +46,10 @@ What excalideck does, beyond its own commands:
   it. A presenter that starts at login would serve a deck nobody is looking at, and `serve` takes under a second
   to start. There is no unit, so `service status`'s exit 4 has nothing to report. If excalideck ever grows a
   reason to run unattended, this is the first thing to add; the contract's `reference/service/` has the code.
-- **`update`.** excalideck isn't published to npm yet, so every install is a checkout or the Claude Code plugin,
-  where SPEC §6 says `update` exits 5 and prints `git pull` anyway. `doctor` reports the update check as skipped
-  rather than pretending. When it is published, turn on the opt-in `update-*` checks in `cli-contract.json`.
+- **`update`, for now.** excalideck is published to npm (RELEASING.md), so a global npm install could update itself,
+  but the command isn't written yet. `doctor` reports the update check as skipped rather than pretending. Adding it
+  means copying the contract's `reference/update/`, then turning on the opt-in `update-*` checks in
+  `cli-contract.json`. Until then: `npm install -g excalideck@latest`.
 - **`--host`.** `serve` listens on 127.0.0.1 only. A deck is read off this machine's disk and shown on this
   machine's screen, and binding wider would need the allowed-host guard Localidraw has, for no use anyone has asked
   for. The player sends nothing anywhere.

@@ -103,8 +103,8 @@ export function diagnose({ entry = process.argv[1], offline = false } = {}) {
   if (live) add("running", "pass", `excalideck ${live.version} is serving at ${live.url} (pid ${live.pid})`);
   else add("running", "pass", "nothing is serving here at the moment");
 
-  // 7. SPEC §1 asks doctor whether a newer version exists. excalideck isn't published to a registry yet.
-  add("update", "skip", offline ? "update check skipped (--offline)" : "no update check: excalideck isn't published to npm yet (AGENTS.md)");
+  // 7. SPEC §1 asks doctor whether a newer version exists. excalideck has no `update` yet, so it doesn't ask.
+  add("update", "skip", offline ? "update check skipped (--offline)" : "no update check: excalideck has no `update` command yet (AGENTS.md)");
 
   return checks;
 }
