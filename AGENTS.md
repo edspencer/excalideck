@@ -12,10 +12,15 @@ lib/            the builder library (Deck / Frame)
 cli/            the `excalideck` command: main.mjs (parsing + dispatch), serve, server, media, doctor, paths
 skills/         the Claude Code skill (SKILL.md + api.md), the main way people use this
 examples/       snapline/build.mjs → snapline.excalidraw (the demo, a template, and `serve`'s fallback)
+website/        the docs site, excalideck.edspencer.net (Astro + Starlight, its own package; website/README.md)
+brand/          the mark, favicons and social cards, all made by brand/generate.mjs (brand/README.md)
 ```
 
 - `npm test` runs the tests. `npm run build:example && npm run check:example` must stay at 0 errors, 0 warnings.
-- The player is served from the repo root (GitHub Pages serves `main` at `/`), so `player/` imports `../src/`.
+- The player finds `../src/scene.js` and `../examples/` by relative path. GitHub Pages serves `main` at `/`, and the
+  docs site copies the same layout into `website/public/` on every build, so both keep working.
+- **The docs site is the reference documentation.** A change to a command, option, tag or builder method updates its
+  page under `website/src/content/docs/` in the same PR.
 - Matching logic lives only in `src/scene.js`. If the player's behaviour changes, `check` should report it the same way.
 - Node built-ins only at runtime. Playwright is a devDependency, and only `render` and `record` use it; they say so
   and exit 1 when it's missing, rather than making it a dependency of the whole tool.

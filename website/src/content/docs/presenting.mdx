@@ -1,0 +1,50 @@
+---
+title: Presenting a deck
+description: Serve a deck on this machine, the keys that drive the player, the overview, live reload, and the hosted player.
+---
+
+import { LOCAL_URL } from '../../site.mjs';
+
+```sh
+excalideck serve talk.excalidraw -o
+```
+
+It serves the deck at <a href={`${LOCAL_URL}/`}>{LOCAL_URL}</a> and, with `-o`, opens it in your browser. `serve` is
+the default command, so `excalideck talk.excalidraw` does the same. With no file named, it presents the one
+`.excalidraw` file in the folder; if there are several, it lists them and asks you to name one.
+
+It listens on 127.0.0.1 only, reads the deck from disk on every request, and stops on <kbd>Ctrl</kbd>+<kbd>C</kbd>.
+Press <kbd>F</kbd> for full screen.
+
+## Keys
+
+| Key | |
+|---|---|
+| → Space PageDown ↓ | next. Presentation clickers send these, so they work |
+| ← PageUp ↑ Backspace | back |
+| 1–9, 0 | jump to slides 1 to 9, and 10 |
+| Home, End | the first or last slide |
+| <kbd>O</kbd> | the overview: the whole board. Click a frame to fly to it. <kbd>O</kbd> or <kbd>Esc</kbd> to close |
+| <kbd>R</kbd> | replay the transition into this slide |
+| <kbd>T</kbd>, <kbd>A</kbd> | try a different transition, or appear style, on every slide ([Transitions](/transitions/#trying-them-out-while-you-present)) |
+| <kbd>S</kbd> | speed: normal, slow motion ×2, ×4, fast |
+| <kbd>L</kbd> | load another `.excalidraw` file, or drag one on |
+| <kbd>F</kbd> | full screen |
+| <kbd>?</kbd> | show all the keys |
+
+Clicking anywhere goes to the next slide; <kbd>Shift</kbd>+click goes back. The slide number is in the address
+(`#4`), so a reload stays where you were.
+
+## Live reload
+
+While `serve` or `dev` runs, the page checks the file every second and reloads it when it changes, keeping your place.
+So you can present with Excalidraw open beside it, or have `excalideck dev talk.mjs` rebuild the deck on every save.
+
+## The hosted player
+
+[excalideck.edspencer.net/player/](/player/) is the same player as a web page. Drop an `.excalidraw` file on it, or
+press <kbd>L</kbd> to choose one. It's read in your browser and isn't uploaded anywhere: the page has no server side
+to upload it to. It's handy for presenting from a machine where you can't install anything.
+
+It can also load a deck from a URL with `?file=`, for example `/player/?file=https://example.com/talk.excalidraw`.
+That needs the other site to allow it (CORS).

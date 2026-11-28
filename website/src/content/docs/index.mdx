@@ -1,0 +1,79 @@
+---
+title: Slide decks where the diagram morphs
+description: Present Excalidraw files as slide decks where boxes glide, open up into the parts inside them, draw themselves in and clone out. Made for walking an audience through software architecture.
+template: splash
+hero:
+  title: excalideck
+  tagline: Present Excalidraw files as slide decks where the diagram <em>morphs</em> from one slide to the next. Made for walking an audience through software architecture, from the outside in.
+  image:
+    html: '<img class="hero-gif" src="/media/hero.gif" width="800" height="450" alt="A system diagram building up slide by slide: boxes draw themselves in, one opens into the services inside it, and data stores pop in" />'
+  actions:
+    - text: Get started
+      link: /getting-started/
+      icon: right-arrow
+    - text: Open the player
+      link: /player/
+      variant: secondary
+    - text: View on GitHub
+      link: https://github.com/edspencer/excalideck
+      icon: external
+      variant: minimal
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+
+<iframe class="deck-demo" src="/player/" title="The excalideck player presenting the example deck, How Snapline Works" loading="lazy"></iframe>
+<small class="deck-demo-caption">This is the real player, presenting the example deck. Click it to go to the next slide,
+or click once and use the keys: → next, ← back, <kbd>O</kbd> overview, <kbd>?</kbd> all the keys.</small>
+
+```sh
+# present the example deck
+npx excalideck
+# present yours
+npx excalideck serve talk.excalidraw
+```
+
+Boxes glide to new places, open up into the parts inside them, draw themselves in and clone out, and arrows stay
+attached throughout. Every slide is a **frame** in one ordinary `.excalidraw` file, so you can still open and edit it at
+[excalidraw.com](https://excalidraw.com). excalideck works out which shapes on one slide are the same shapes on the
+next, and animates the difference.
+
+<div class="features">
+	<figure>
+		<img class="shot" src="/media/drilldown.gif" width="720" height="405" loading="lazy" alt="A box called Upload Service zooms open into a region of the same name, showing the services inside it" />
+		<figcaption><strong>Drill down.</strong> A box zooms open into a region with the same name, and everything else flies past.</figcaption>
+	</figure>
+	<figure>
+		<img class="shot" src="/media/draw.gif" width="720" height="405" loading="lazy" alt="Boxes sketch their outlines in one by one, then fill, and arrows draw once both their ends are there" />
+		<figcaption><strong>Draw on.</strong> Outlines sketch themselves in, and arrows wait for both their boxes.</figcaption>
+	</figure>
+	<figure>
+		<img class="shot" src="/media/highlight.gif" width="720" height="405" loading="lazy" alt="Most of a diagram dims while the arrows along one request's path turn red and get numbered" />
+		<figcaption><strong>Highlight a path.</strong> Everything else dims while one flow turns red.</figcaption>
+	</figure>
+	<figure>
+		<img class="shot" src="/media/clone.gif" width="720" height="405" loading="lazy" alt="One Image Resizer box splits into three, each with its own arrows" />
+		<figcaption><strong>Clone out.</strong> Three workers split off from the original one.</figcaption>
+	</figure>
+</div>
+
+## Make a deck your way
+
+<CardGrid>
+	<Card title="Ask Claude Code" icon="rocket">
+		The plugin teaches Claude to plan an outside-in talk, lay the diagrams out cleanly and check its own work.
+		Describe the system; get a deck. [Make decks with Claude Code](/claude-code/)
+	</Card>
+	<Card title="Draw it in Excalidraw" icon="pencil">
+		Draw each slide in a frame, duplicate the frame and change the copy. Tags in the frame's name pick the
+		transition. [Make decks in Excalidraw](/by-hand/)
+	</Card>
+	<Card title="Write it as code" icon="seti:javascript">
+		A short script with the builder library: boxes size themselves to their labels and arrows bind to them. The
+		output is deterministic, so a talk lives in git. [Write decks as code](/decks-as-code/)
+	</Card>
+	<Card title="Nothing leaves your machine" icon="approve-check">
+		The builder, checker and player all run locally, and the [hosted player](/player/) reads a dropped file in your
+		browser without uploading it. Fine for confidential architecture.
+	</Card>
+</CardGrid>

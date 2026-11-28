@@ -7,7 +7,7 @@ from the outside in.
 
 ![Snapline demo: a system diagram building up, opening into a region, and filling in its data stores](media/hero.gif)
 
-**[▶ Try it in your browser](https://edspencer.github.io/excalideck/)** (press → to advance, O for the
+**[▶ Try it in your browser](https://excalideck.edspencer.net/)** (press → to advance, O for the
 overview, ? for keys), or [watch the whole 30-second demo](media/snapline.mp4).
 
 Every slide is a **frame** in one ordinary `.excalidraw` file, so you can still open and edit it at
@@ -48,7 +48,7 @@ dropped files in your browser without uploading them. That makes it fine for con
 1. Draw each slide inside a **frame** (frame tool, `F`), and start each frame's name with a number: `01 Title`, `02 Overview`.
 2. For the next step, **duplicate the frame** (Ctrl/Cmd+D) and change the copy: move boxes, add some, recolour, dim.
 3. Optionally put **tags** in the frame name to choose the transition into it: `05 Inside Payments [zoom pop]`.
-4. Drag the file onto the [player](https://edspencer.github.io/excalideck/), or run `excalideck serve deck.excalidraw`.
+4. Drag the file onto the [player](https://excalideck.edspencer.net/player/), or run `excalideck serve deck.excalidraw`.
 
 ### What counts as "the same shape"
 | Element | Matched across slides by |
