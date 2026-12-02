@@ -44,6 +44,20 @@ How shapes that weren't on the previous slide arrive. They come in left to right
 | `fast` | `speed: "fast"` | about 0.6× as long |
 | `nostagger` | `stagger: false` | new shapes all arrive at once instead of left to right |
 
+## Drift
+
+`drift` (the tag, or `drift: true` in a script) gives a slide a slow push-in and sway while it's on screen, like a
+documentary camera over a photo. It only ever zooms in, so the edges of the frame never show, and it blends in and
+out as you arrive at and leave the slide. [Topic boards](/board/) use it by default. <kbd>D</kbd> turns it off while
+you present, and it's off for anyone whose system asks for reduced motion.
+
+## A camera inside one slide
+
+A frame can show just part of its drawing, scaled up to fill the slide: `deck.frame("Close up", { view: [x, y, w, h] })`,
+in frame coordinates. The output is the drawing itself, scaled, so two slides with the same shapes and different views
+morph like a camera move. That's how a [topic board](/board/) moves from card to card. `view` keeps the frame's shape,
+growing the rectangle you give it to 16:9 if it needs to, and stays inside the frame.
+
 ## Trying them out while you present
 
 In the player, <kbd>T</kbd> overrides the transition for every slide, and each press moves on to the next one:

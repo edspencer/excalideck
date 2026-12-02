@@ -25,8 +25,8 @@
   ],
   "scripts": {
     "test": "node --test test/*.test.mjs",
-    "build:example": "node examples/snapline/build.mjs",
-    "check:example": "node bin/excalideck check examples/snapline/snapline.excalidraw",
+    "build:example": "node examples/snapline/build.mjs && node examples/board/build.mjs && node examples/snapline-board/build.mjs",
+    "check:example": "node bin/excalideck check examples/snapline/snapline.excalidraw && node bin/excalideck check examples/board/board.excalidraw && node bin/excalideck check examples/snapline-board/snapline-board.excalidraw",
     "conformance": "cli-conformance",
     "changeset": "changeset",
     "changeset:version": "changeset version && node scripts/sync-plugin-version.mjs && npm install --package-lock-only --ignore-scripts"

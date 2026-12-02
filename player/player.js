@@ -51,7 +51,7 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
 
   // ── animatable state ────────────────────────────────────────────────────────
   const stateOf = (it) => ({ x: it.x, y: it.y, w: it.w, h: it.h, angle: it.angle, op: it.op, stroke: col(it.stroke),
-    bg: col(it.bg), sw: it.sw, rough: it.rough, pts: it.pts, k: 1 });
+    bg: col(it.bg), sw: it.sw, rough: it.rough, pts: it.pts, k: 1, grid: it.grid || 0, sat: it.sat ?? 1 });
 
   function equalize(a, b) {
     const grow = (p, n) => { p = p.map((q) => q.slice()); while (p.length < n) {
@@ -64,7 +64,8 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
   function lerpState(a, b, t, eq) {
     const s = { x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t), w: lerp(a.w, b.w, t), h: lerp(a.h, b.h, t),
       angle: lerp(a.angle, b.angle, t), op: lerp(a.op, b.op, t), stroke: lerpCol(a.stroke, b.stroke, t),
-      bg: lerpCol(a.bg, b.bg, t), sw: lerp(a.sw, b.sw, t), rough: lerp(a.rough, b.rough, t), k: lerp(a.k, b.k, t), pts: null };
+      bg: lerpCol(a.bg, b.bg, t), sw: lerp(a.sw, b.sw, t), rough: lerp(a.rough, b.rough, t), k: lerp(a.k, b.k, t), pts: null,
+      grid: a.grid && b.grid ? lerp(a.grid, b.grid, t) : b.grid || a.grid, sat: lerp(a.sat, b.sat, t) };
     if (a.pts && b.pts) {
       const [pa, pb] = eq || (a.pts.length === b.pts.length ? [a.pts, b.pts] : equalize(a.pts, b.pts));
       s.pts = pa.map((p, i) => [lerp(p[0], pb[i][0], t), lerp(p[1], pb[i][1], t)]);
@@ -77,7 +78,7 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
     const m = ([x, y]) => [to[0] + (x - from[0]) * s, to[1] + (y - from[1]) * s];
     const c = m([st.x + st.w / 2, st.y + st.h / 2]);
     return { ...st, w: st.w * s, h: st.h * s, x: c[0] - (st.w * s) / 2, y: c[1] - (st.h * s) / 2,
-      pts: st.pts && st.pts.map(m), k: st.k * s, sw: strokeToo ? clamp(st.sw * s, 0.4, 14) : st.sw };
+      pts: st.pts && st.pts.map(m), k: st.k * s, grid: st.grid * s, sw: strokeToo ? clamp(st.sw * s, 0.4, 14) : st.sw };
   }
   const center = (st) => [st.x + st.w / 2, st.y + st.h / 2];
 
@@ -110,9 +111,13 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
     else if (Z) for (const p of enters) Object.assign(p, p.spawn ? { t0: M0, dur: MD } : { t0: M0 + 60 * sp, dur: MD });
     else {
       const reading = (p) => { const s = p.sb; const c = s.pts ? s.pts.reduce((m, q) => [m[0] + q[0] / s.pts.length, m[1] + q[1] / s.pts.length], [0, 0]) : center(s); return c[0] + c[1] * 0.35; };
-      enters.sort((x, y) => reading(x) - reading(y));
-      const shapes = enters.filter((p) => !p.b.pts), lines = enters.filter((p) => p.b.pts);
-      const base = hasMorph ? 650 * sp : 120 * sp;
+      enters.sort((x, y) => (x.b.order || 0) - (y.b.order || 0) || reading(x) - reading(y));
+      // a backdrop (a shape covering most of the slide, like a board background) comes in first, with a plain fade
+      const backdrop = (p) => !p.b.pts && p.b.type !== "text" && p.b.w * p.b.h >= 0.8 * B.w * B.h;
+      const shapes = enters.filter((p) => !p.b.pts && !backdrop(p)), lines = enters.filter((p) => p.b.pts);
+      const base0 = hasMorph ? 650 * sp : 120 * sp, backs = enters.filter(backdrop);
+      backs.forEach((p) => Object.assign(p, { t0: base0, dur: 600 * sp, backdrop: true }));
+      const base = base0 + (backs.length ? 250 * sp : 0);
       const gap = stagger ? Math.min(110, 1300 / Math.max(1, shapes.length)) * sp : 0;
       const dShape = (appear === "draw" ? 950 : 560) * sp, dLine = (appear === "draw" ? 650 : 450) * sp;
       shapes.forEach((p, i) => Object.assign(p, { t0: base + i * gap, dur: p.spawn ? 800 * sp : dShape }));
@@ -152,7 +157,7 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
       else { out.st = lerpState(xform(st0, Z.cB, Z.cA, 1 / Z.s, true), st0, e); out.st.op *= clamp((u - 0.2) / 0.5); }
       return out;
     }
-    const style = tr.mode === "fade" ? "fade" : tr.appear;
+    const style = tr.mode === "fade" || p.backdrop ? "fade" : tr.appear;
     if (p.kind === "exit") {
       out.st = { ...st0, op: st0.op * (1 - easeOut(u)) };
       if (style === "pop") out.st = xform(out.st, center(st0), center(st0), 1 - 0.15 * u);
@@ -174,6 +179,7 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
 
   // ── drawing ─────────────────────────────────────────────────────────────────
   const drawableCache = new Map();
+  const stats = { redraws: 0 }; // shapes drawn afresh by rough.js (each one re-rolls its wobble); for tests
   function adjustRough(type, st, round) {
     const r = st.rough;
     if (type === "arrow" || type === "line") return r;
@@ -189,6 +195,7 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
     const key = [it.seed, type, r5(st.w), r5(st.h), r5(st.sw), r5(st.rough * 4), it.strokeStyle, it.fillStyle, hasFill, it.round, ptsKey, it.heads?.join()].join("|");
     let d = drawableCache.get(key);
     if (d) return d;
+    stats.redraws++;
     if (drawableCache.size > 4000) drawableCache.clear();
     const dashed = it.strokeStyle !== "solid";
     const o = { seed: it.seed, roughness: adjustRough(type, st, it.round), strokeWidth: dashed ? st.sw + 0.5 : st.sw,
@@ -287,7 +294,18 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
     ctx.save();
     ctx.globalAlpha = clamp(st.op * alpha);
     if (st.angle && !st.pts) { const c = center(st); ctx.translate(c[0], c[1]); ctx.rotate(st.angle); ctx.translate(-c[0], -c[1]); }
-    if (type === "image") { if (it.img?.complete) ctx.drawImage(it.img, st.x, st.y, st.w, st.h); ctx.restore(); return; }
+    if (type === "image") {
+      if (it.img?.complete) {
+        ctx.drawImage(it.img, st.x, st.y, st.w, st.h);
+        if (st.sat < 0.999) { // greyscale: take the saturation of grey, then dim a little, as photos look flat in grey
+          ctx.globalCompositeOperation = "saturation"; ctx.globalAlpha = clamp(st.op * alpha) * (1 - st.sat);
+          ctx.fillStyle = "#808080"; ctx.fillRect(st.x, st.y, st.w, st.h);
+          ctx.globalCompositeOperation = "source-over"; ctx.globalAlpha = clamp(st.op * alpha) * (1 - st.sat) * 0.16;
+          ctx.fillStyle = "#000"; ctx.fillRect(st.x, st.y, st.w, st.h);
+        }
+      }
+      ctx.restore(); return;
+    }
     if (type === "freedraw") {
       ctx.strokeStyle = rgba(st.stroke); ctx.lineWidth = st.sw * 1.6 * st.k; ctx.lineCap = ctx.lineJoin = "round";
       const pts = st.pts, n = Math.max(2, Math.floor(pts.length * ev.prog));
@@ -301,8 +319,23 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
     const dash = it.strokeStyle === "dashed" ? [8, 8 + st.sw] : it.strokeStyle === "dotted" ? [1.5, 6 + st.sw] : null;
     const sc = rgba(st.stroke), fc = rgba(st.bg[3] > 0 ? st.bg : st.stroke);
     for (const g of d.body) paint(g, sc, fc, ev.prog, ev.fillA, dash);
+    if (st.grid > 2 && type === "rectangle") drawGrid(it, st, ev.fillA);
     const headA = ev.prog >= 1 ? 1 : clamp((ev.prog - 0.85) / 0.15);
     if (headA > 0) { ctx.globalAlpha *= headA; for (const h of d.heads) paint(h.g, sc, sc, 1, 1, null); }
+    ctx.restore();
+  }
+
+  // a fine board grid: a line every `grid` px, and fainter ones at quarters (positions are relative to the shape)
+  function drawGrid(it, st, a) {
+    const w = st.w, h = st.h, g = st.grid, c = col(it.gridColor);
+    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, w, h); ctx.clip(); ctx.setLineDash([]);
+    for (const [step, mul] of [[g / 4, 0.5], [g, 1]]) {
+      if (step * ctx.getTransform().a < 3 * dpr) continue; // too dense to see: skip
+      ctx.beginPath();
+      for (let x = step; x < w; x += step) { ctx.moveTo(x, 0); ctx.lineTo(x, h); }
+      for (let y = step; y < h; y += step) { ctx.moveTo(0, y); ctx.lineTo(w, y); }
+      ctx.strokeStyle = rgba(c, mul * a); ctx.lineWidth = Math.max(1, g / 80); ctx.stroke();
+    }
     ctx.restore();
   }
 
@@ -366,6 +399,65 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
     ctx.restore();
   }
 
+  // ── drawing a shape that is only being scaled ──────────────────────────────
+  // rough.js draws a shape from its size and its seed, so a box redrawn at a slightly different size on every frame
+  // gets slightly different wobbles every frame: the outline shimmers. When a shape is only moving and scaling (every
+  // shape in a camera move, a zoom, a pop), draw it once at a reference size and let the canvas scale the drawing,
+  // so its wobble stays put and just grows, like zooming into a photo. Labels likewise keep one layout.
+  function scaledFrom(p, ev) {
+    let ref;
+    if (p.kind === "morph") {
+      if (p.a.type !== p.b.type || p.eq) return null;
+      const A = p.a.label || p.a.text, B = p.b.label || p.b.text;
+      if (!!A !== !!B || (A && A.text !== B.text)) return null;
+      ref = p.sa;
+    } else if (p.kind === "exit") ref = p.sa;
+    else if (p.kind === "enter") ref = p.sb;
+    else return null;
+    const st = ev.st;
+    let k, tx, ty;
+    if (ref.pts) {
+      const n = ref.pts.length;
+      if (!st.pts || st.pts.length !== n || n < 2) return null;
+      const dr = Math.hypot(ref.pts[n - 1][0] - ref.pts[0][0], ref.pts[n - 1][1] - ref.pts[0][1]);
+      if (dr < 1) return null;
+      k = Math.hypot(st.pts[n - 1][0] - st.pts[0][0], st.pts[n - 1][1] - st.pts[0][1]) / dr;
+      tx = st.pts[0][0] - ref.pts[0][0] * k; ty = st.pts[0][1] - ref.pts[0][1] * k;
+      for (let i = 0; i < n; i++) if (Math.abs(ref.pts[i][0] * k + tx - st.pts[i][0]) + Math.abs(ref.pts[i][1] * k + ty - st.pts[i][1]) > 1) return null;
+    } else {
+      if (ref.w < 1 || ref.h < 1) return null;
+      k = st.w / ref.w;
+      if (Math.abs(st.h / ref.h - k) > 0.002 * k) return null;
+      tx = st.x - ref.x * k; ty = st.y - ref.y * k;
+    }
+    if (!(k > 0.01)) return null;
+    const rs = { ...st, x: ref.x, y: ref.y, w: ref.w, h: ref.h, pts: ref.pts, sw: st.sw / k, grid: st.grid / k, k: st.k / k };
+    return { k, tx, ty, rs };
+  }
+
+  function drawScaled(p, ev, { k, tx, ty, rs }) {
+    const it = p.b || p.a, e2 = { ...ev, st: rs };
+    ctx.save(); ctx.translate(tx, ty); ctx.scale(k, k);
+    const morph = p.kind === "morph";
+    if (it.type === "text") {
+      const T = it.text, fs = (morph ? lerp(p.a.text.fs * p.sa.k, T.fs * p.sb.k, ev.mix) : T.fs * ev.st.k) / k;
+      const color = morph ? rgba(lerpCol(p.sa.stroke, p.sb.stroke, ev.mix)) : rgba(ev.st.stroke);
+      if (ev.clip < 1) { ctx.beginPath(); ctx.rect(rs.x - 20, rs.y - 20, (rs.w + 40) * ev.clip, rs.h + 40); ctx.clip(); }
+      fillLines(layoutLines(T, rs, fs, 0, "top"), color, ev.st.op, false);
+    } else {
+      drawBody(it, it.type, rs, 1, e2);
+      const A = p.a?.label, B = p.b?.label, L = B || A;
+      if (L) {
+        const fs = (morph ? lerp(A.fs * p.sa.k, B.fs * p.sb.k, ev.mix) : L.fs * ev.st.k) / k;
+        const color = morph ? rgba(lerpCol(col(A.color), col(B.color), ev.mix)) : L.color;
+        const op = morph ? lerp(A.op, B.op, ev.mix) : L.op;
+        const lay = layoutLines({ ...L, align: it.pts ? "center" : L.align }, labelBox(it, rs), fs, it.pts ? 0 : 5, it.pts ? "middle" : L.valign);
+        fillLines(lay, color, ev.st.op * ev.labelA * op, !!it.pts);
+      }
+    }
+    ctx.restore();
+  }
+
   function renderTransition(tr, T) {
     const evs = new Map();
     for (const p of tr.pairs) if (!(p.b || p.a).pts) evs.set(p, evaluate(tr, p, T));
@@ -396,6 +488,8 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
     }
     for (const p of tr.pairs) {
       const ev = evs.get(p), it = p.b || p.a;
+      const sc = p.kind !== "static" && scaledFrom(p, ev);
+      if (sc) { drawScaled(p, ev, sc); continue; }
       if (it.type === "text") { drawText(p, ev); continue; }
       if (p.kind === "morph" && p.a.type !== p.b.type && !it.pts) {
         drawBody(p.a, p.a.type, ev.st, 1 - ev.mix, ev); drawBody(p.b, p.b.type, ev.st, ev.mix, ev);
@@ -430,6 +524,19 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
     const c = [lerp(ca[0], cb[0], e), lerp(ca[1], cb[1], e)];
     return { x: c[0] - w / 2, y: c[1] - h / 2, w, h };
   }
+  // [drift]: a slow documentary-style push-in and sway while a slide is on screen. `amp` 0…1 blends it in and out,
+  // so arriving at or leaving a drifting slide never jumps. It only ever zooms in, so frame edges never show.
+  let driftOn = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const driftAmp = (s) => (s && s.drift && driftOn && !STATIC ? 1 : 0);
+  function drifted(r, amp, now) {
+    if (amp <= 0) return r;
+    const t = now / 1000, TAU = Math.PI * 2;
+    const k = 1 + amp * (0.032 + 0.014 * Math.sin((t * TAU) / 26));
+    const w = r.w / k, h = r.h / k, mx = (r.w - w) / 2, my = (r.h - h) / 2;
+    return { x: r.x + mx + mx * 0.6 * Math.sin((t * TAU) / 31), y: r.y + my + my * 0.6 * Math.sin((t * TAU) / 23 + 1), w, h };
+  }
+  function clipTo(w, h) { ctx.beginPath(); ctx.rect(0, 0, w, h); ctx.clip(); } // a frame clips its contents, as in Excalidraw
+
   function drawWorld(view) {
     setView(view);
     const base = ctx.getTransform();
@@ -437,7 +544,7 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
       if (s.x > view.x + view.w || s.x + s.w < view.x || s.y > view.y + view.h || s.y + s.h < view.y) continue;
       ctx.setTransform(base); ctx.translate(s.x, s.y);
       if (overview) { ctx.save(); ctx.strokeStyle = "rgba(0,0,0,.12)"; ctx.lineWidth = 3; ctx.strokeRect(0, 0, s.w, s.h); ctx.restore(); }
-      renderTransition(staticOf(s), 0);
+      ctx.save(); clipTo(s.w, s.h); renderTransition(staticOf(s), 0); ctx.restore();
     }
   }
 
@@ -469,15 +576,16 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
     const to = idx; idx = idx - 1; anim = null; go(to);
   }
 
-  function openOverview() { overview = true; ovAnim = { a: rectOf(scene.slides[idx]), b: overviewRect(), t0: performance.now(), dur: 1200 }; anim = null; requestDraw(); hud(true); }
+  function openOverview() { overview = true; ovAnim = { a: rectOf(scene.slides[idx]), b: overviewRect(), t0: performance.now(), dur: 1200, ampA: driftAmp(scene.slides[idx]), ampB: 0 }; anim = null; requestDraw(); hud(true); }
   function closeOverview(to) {
     const fromR = currentWorldRect(); overview = false;
-    idx = to; ovAnim = { a: fromR, b: rectOf(scene.slides[idx]), t0: performance.now(), dur: 1200 };
+    idx = to; ovAnim = { a: fromR, b: rectOf(scene.slides[idx]), t0: performance.now(), dur: 1200, ampA: 0, ampB: driftAmp(scene.slides[idx]) };
     history.replaceState(null, "", `${location.search}#${idx + 1}`);
     requestDraw(); hud(true);
   }
   function currentWorldRect() {
     if (ovAnim) { const t = clamp((performance.now() - ovAnim.t0) / ovAnim.dur); return flyRect(ovAnim.a, ovAnim.b, t); }
+    if (!overview) { const s = scene.slides[idx]; return drifted(rectOf(s), driftAmp(s), performance.now()); }
     return overview ? overviewRect() : rectOf(scene.slides[idx]);
   }
 
@@ -487,10 +595,13 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
     raf = 0;
     if (!scene) return;
     clear();
+    ctx.save();
     let more = false;
+    const local = (w, h, amp) => { setView(drifted({ x: 0, y: 0, w, h }, amp, now)); clipTo(w, h); if (amp > 0) more = true; };
     if (ovAnim) {
-      const t = clamp((now - ovAnim.t0) / ovAnim.dur);
-      drawWorld(flyRect(ovAnim.a, ovAnim.b, t));
+      const t = clamp((now - ovAnim.t0) / ovAnim.dur), e = ease(t);
+      const r = flyRect(ovAnim.a, ovAnim.b, t), amp = lerp(ovAnim.ampA, ovAnim.ampB, e);
+      drawWorld(amp > 0 ? drifted(r, amp, now) : r);
       if (t < 1) more = true; else ovAnim = null;
     } else if (overview) {
       drawWorld(overviewRect());
@@ -498,19 +609,17 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
       const T = now - anim.t0, tr = anim.tr;
       const done = T >= tr.dur;
       if (done) anim = null;
-      if (done || tr.mode === "cut") { setView({ x: 0, y: 0, w: tr.B.w, h: tr.B.h }); renderTransition(staticOf(tr.B), 0); }
-      else if (tr.mode === "camera") drawWorld(flyRect(rectOf(tr.A), rectOf(tr.B), T / tr.dur));
-      else {
-        const t = ease(clamp(T / tr.dur));
-        setView({ x: 0, y: 0, w: lerp(tr.A.w, tr.B.w, t), h: lerp(tr.A.h, tr.B.h, t) });
-        renderTransition(tr, T);
-      }
-      more = !done;
+      const t = ease(clamp(T / (tr.dur || 1))), amp = lerp(driftAmp(tr.A), driftAmp(tr.B), done ? 1 : t);
+      if (done || tr.mode === "cut") { local(tr.B.w, tr.B.h, driftAmp(tr.B)); renderTransition(staticOf(tr.B), 0); }
+      else if (tr.mode === "camera") drawWorld(drifted(flyRect(rectOf(tr.A), rectOf(tr.B), T / tr.dur), amp, now));
+      else { local(lerp(tr.A.w, tr.B.w, t), lerp(tr.A.h, tr.B.h, t), amp); renderTransition(tr, T); }
+      more = more || !done;
     } else {
       const s = scene.slides[idx];
-      setView({ x: 0, y: 0, w: s.w, h: s.h });
+      local(s.w, s.h, driftAmp(s));
       renderTransition(staticOf(s), 0);
     }
+    ctx.restore();
     if (more) requestDraw();
   }
 
@@ -524,9 +633,12 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
 
   // ── HUD, keys, file loading ─────────────────────────────────────────────────
   let hudT;
+  const stored = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch { return null; } };
+  let hudOn = !new URLSearchParams(location.search).has("nohud") && stored("excalideck.hud") !== "off";
   function hud(show) {
     const el = $("#hud");
     if (!scene) return;
+    if (!hudOn) { el.classList.remove("show"); return; }
     const s = scene.slides[idx], set = settingsFor(idx, Math.max(0, idx - 1));
     const ov = [over.mode && `T: ${over.mode}`, over.appear && `A: ${over.appear}`, over.speed !== 1 && `S: ×${over.speed}`].filter(Boolean);
     el.innerHTML = `<b>${idx + 1}/${scene.slides.length}</b> ${esc(s.title)}` +
@@ -556,6 +668,11 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
     else if (k === "f" || k === "F") document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
     else if (k === "h" || k === "H" || k === "?") $("#help").hidden = !$("#help").hidden;
     else if (k === "l" || k === "L") $("#file").click();
+    else if (k === "i" || k === "I") {
+      hudOn = !hudOn; stored("excalideck.hud", hudOn ? "on" : "off");
+      toast(`slide counter ${hudOn ? "on" : "off"}`); hud(true);
+    }
+    else if (k === "d" || k === "D") { driftOn = !driftOn; toast(`drift ${driftOn ? "on (slides tagged [drift])" : "off"}`); requestDraw(); }
     else return;
     e.preventDefault();
   });
@@ -582,7 +699,7 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
     idx = keep ?? (h > 0 ? clamp(h - 1, 0, scene.slides.length - 1) : 0);
     anim = null; ovAnim = null; if (keep === null) overview = false;
     if (idx === 0 && keep === null && !STATIC) { // build the first slide in from nothing
-      const s0 = scene.slides[0], empty = { items: [], w: s0.w, h: s0.h };
+      const s0 = scene.slides[0], empty = { items: [], w: s0.w, h: s0.h, drift: s0.drift };
       anim = { tr: buildTransition(empty, s0, "morph", over.appear || s0.appear || "fade", (s0.speed || 1) * over.speed, s0.stagger), t0: performance.now() + 300, from: 0, to: 0 };
     }
     $("#drop").hidden = true;
@@ -613,5 +730,5 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
   if (STATIC) document.body.classList.add("static");
 
   window.__deck = { go, ready, get idx() { return idx; }, get count() { return scene?.slides.length ?? 0; },
-    get busy() { return !!anim || !!ovAnim; }, over };
+    get busy() { return !!anim || !!ovAnim; }, over, stats };
 }

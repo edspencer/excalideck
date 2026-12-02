@@ -36,7 +36,8 @@ excalideck record talk.excalidraw
 ```
 
 It plays the deck through in a browser, one slide at a time, and saves `talk.webm`. It prints the time each slide
-starts, which is handy for cutting clips: the GIFs on this site were cut from a recording of the example deck.
+starts, which is handy for cutting clips: the GIFs on this site were cut from a recording of the example deck. The slide counter
+the player shows in its corner is left out of the video.
 
 | Option | |
 |---|---|

@@ -40,7 +40,7 @@ export function check(data) {
     for (const it of s.items) {
       // inside the frame?
       const r = it.pts ? bboxPts(it.pts) : rect(it);
-      if (r.x < -2 || r.y < -2 || r.x + r.w > s.w + 2 || r.y + r.h > s.h + 2) push(issues, "warn", `${describe(it)} sticks out of the frame`);
+      if (!s.view && (r.x < -2 || r.y < -2 || r.x + r.w > s.w + 2 || r.y + r.h > s.h + 2)) push(issues, "warn", `${describe(it)} sticks out of the frame`);
       // labels that don't fit
       if (it.label && isShape(it)) {
         const lines = it.label.text.split("\n"), fs = it.label.fs;
@@ -90,10 +90,18 @@ export function check(data) {
     }
     if (mode !== "camera" && mode !== "cut") {
       const pairs = mode === "fade" ? [] : match(A, B);
+      // a slide with a `view` is the same drawing seen through a camera: report the camera move once, and
+      // only the changes that aren't part of it
+      const cam = mode !== "fade" && (A.view || B.view) && JSON.stringify(A.view) !== JSON.stringify(B.view);
+      if (cam) {
+        const vb = B.view, near = vb && pairs.filter((p) => p.b && p.a && p.b.label).sort((x, y) => (x.b.w * x.b.h > y.b.w * y.b.h ? 1 : -1))
+          .find((p) => p.b.x <= B.w / 2 && p.b.x + p.b.w >= B.w / 2 && p.b.y <= B.h / 2 && p.b.y + p.b.h >= B.h / 2);
+        t.notes.push(!vb ? "camera pulls back to the whole slide" : `camera moves in${near ? ` on ${describe(near.b)}` : ""}`);
+      }
       for (const p of pairs) {
         if (p.how === "clone") t.clone.push(`${describe(p.b)} (from the original)`);
         else if (p.a && p.b) {
-          const ch = changes(p.a, p.b);
+          const ch = changes(p.a, p.b, cam);
           if (p.how === "reattach") t.reattach.push(`${describe(p.a)}  ⟶  ${describe(p.b)}`);
           else if (ch) t.morph.push(`${describe(p.b)}: ${ch}`);
         } else if (p.a) t.exit.push(describe(p.a));
@@ -107,7 +115,7 @@ export function check(data) {
       }
       if (mode !== "fade" && kept === 0 && A.items.length && B.items.length) { t.notes.push("nothing carries over between these slides; consider `fade` or `camera`, or reuse labels so shapes can morph"); }
       const regionGrow = pairs.find((p) => p.a && p.b && p.b.w * p.b.h > 3 * p.a.w * p.a.h && isShape(p.a));
-      if (regionGrow && mode === "morph") t.notes.push(`${describe(regionGrow.a)} grows into a region — drill-down`);
+      if (regionGrow && mode === "morph" && !cam) t.notes.push(`${describe(regionGrow.a)} grows into a region — drill-down`);
     }
     report.transitions.push(t);
   }
@@ -119,9 +127,10 @@ function bboxPts(pts) {
   return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
 }
 
-function changes(a, b) {
+function changes(a, b, cam) {
   const out = [];
-  if (a.pts && b.pts) {
+  if (cam) {} // geometry changes are the camera's
+  else if (a.pts && b.pts) {
     const moved = Math.hypot(a.pts[0][0] - b.pts[0][0], a.pts[0][1] - b.pts[0][1]) + Math.hypot(a.pts.at(-1)[0] - b.pts.at(-1)[0], a.pts.at(-1)[1] - b.pts.at(-1)[1]);
     if (moved > 4) out.push("re-routes");
   } else {

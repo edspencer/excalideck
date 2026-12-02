@@ -40,6 +40,8 @@ Run scripts with `excalideck build talk.mjs`, which resolves the `excalideck` im
 | `speed` | `slow` or `fast` |
 | `stagger` | `false` to bring new shapes in all at once |
 | `at` | `[x, y]`, the frame's place on the canvas. Default: the next place on a grid. Put it far away for `camera` |
+| `drift` | `true` for a slow camera drift while the slide is on screen ([Drift](/transitions/#drift)) |
+| `view` | `[x, y, w, h]`: show only this part of the slide, scaled up to fill it. Between two slides with the same shapes, a change of view is a camera move ([A camera inside one slide](/transitions/#a-camera-inside-one-slide)) |
 
 The frame is named `NN title [tags]`, which is what the player reads, so a deck built by a script is a deck you can go
 on editing in Excalidraw. [Transitions](/transitions/) describes the options.
@@ -58,6 +60,15 @@ on editing in Excalidraw. [Transitions](/transitions/) describes the options.
 | `f.row(labels, { x, y, gap = 60, ...boxOptions })` | boxes left to right; returns their handles |
 | `f.column(labels, { x, y, gap = 40, ...boxOptions })` | boxes top to bottom; returns their handles |
 | `f.measure(text, size)` | `{ w, h }` of the text, in pixels |
+| `f.background(color, { grid, gridColor })` | fills the slide, behind everything on it. `grid` is a cell size in px. Matched across slides by the key `"background"` |
+| `f.image(src, { x, y, w, h, key, saturation, opacity })` | a picture: a `.png`, `.jpg`, `.gif`, `.webp` or `.svg` path (relative to the current directory, or a file URL), or a `data:` URL. It's embedded in the file. `saturation: 0` is greyscale. Give it a `key` so it morphs |
+
+`text()`, `box()` and `image()` also take:
+
+| Option | |
+|---|---|
+| `key` | match this shape across slides by this name, rather than by its label ([Matching by key](/matching/#matching-by-key)) |
+| `order` | when it arrives on a slide: lower comes before the left-to-right order, higher after. Default `0` |
 
 ### `f.box(label, options)`
 
@@ -100,6 +111,11 @@ A region with the same label as a box on the slide before is what that box [grow
 | `strokeWidth`, `dashed`, `opacity` | |
 | `both` | an arrowhead at each end |
 | `none` | no arrowhead |
+
+## `deck.board(options)`
+
+A board of topic cards, for opening a talk and coming back to between sections. `board.overview()`, `board.focus(i)`,
+`board.zoom(i)` and `board.tour()` each add slides. [Open with a topic board](/board/) has the options.
 
 ## `PALETTE`
 

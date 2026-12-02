@@ -19,6 +19,7 @@ shapes on the next, and animates the difference.
 | **Drill down**: a box zooms open into a region with the same name; everything else flies past<br><img src="media/drilldown.gif" width="420"> | **Draw on**: outlines sketch themselves in, and arrows wait for both their boxes<br><img src="media/draw.gif" width="420"> |
 | **Highlight a path**: everything else dims while one flow turns red<br><img src="media/highlight.gif" width="420"> | **Clone out**: three workers split off from the original one<br><img src="media/clone.gif" width="420"> |
 | **Camera**: fly across the canvas to a frame drawn somewhere else<br><img src="media/camera.gif" width="420"> | **The source**: one Excalidraw file with ten frames<br><img src="media/snapline-in-excalidraw.png" width="420"> |
+| **Topic board**: an agenda of cards that turn to colour as the camera visits each one (`deck.board()`)<br><img src="media/board.gif" width="420"> | |
 
 ## Make decks with Claude Code
 
@@ -70,7 +71,7 @@ A box whose label matches a **region** on the next slide grows into it. That's t
 | `fade` | cross-fade | `rise` | drift up |
 | `cut` | instant | | |
 
-Also `slow`, `fast` and `nostagger`.
+Also `slow`, `fast`, `nostagger`, and `drift` (a slow camera push-in while the slide is up).
 
 ## Write decks as code
 
@@ -133,7 +134,7 @@ that don't apply (there's no `service`, as a deck presenter is started for a tal
 
 **Player keys:** → / Space / PageDown next (clickers work) · ← back · 1–9 jump · **O** overview of the whole
 board · **R** replay a transition · **T** / **A** try a different transition / appear style live · **S** slow
-motion · **L** load a file · **F** full screen.
+motion · **L** load a file · **F** full screen · **D** drift on/off · **I** slide counter on/off.
 
 ## How it works
 

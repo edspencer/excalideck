@@ -80,3 +80,45 @@ test("the Snapline example checks clean", () => {
   assert.equal(r.slides.length, 10);
   assert.equal(r.errors, 0); assert.equal(r.warnings, 0);
 });
+
+test("customData keys match unlabelled shapes across slides, and [drift] is a tag", () => {
+  assert.equal(parseFrameName("02 Agenda [drift slow]").drift, true);
+  const d = new Deck();
+  d.frame("a").background("#2fa58a", { grid: 80 });
+  d.frame("b").background("#1971c2", { grid: 80 });
+  const s = loadScene(d.toJSON());
+  assert.equal(s.slides[0].items[0].key, "K:background");
+  assert.equal(s.slides[0].items[0].grid, 80);
+  const pairs = match(s.slides[0], s.slides[1]);
+  assert.equal(pairs.length, 1); assert.equal(pairs[0].how, "key");
+});
+
+test("a frame view scales the slide up around part of it, and check treats it as a camera move", () => {
+  const d = new Deck();
+  const draw = (f) => { const a = f.box("Edge", { x: 100, y: 100, w: 200, h: 100 }); const b = f.box("Core", { x: 500, y: 100, w: 200, h: 100 }); f.arrow(a, b); };
+  draw(d.frame("whole")); draw(d.frame("close", { view: [0, 0, 800, 450] }));
+  const s = loadScene(d.toJSON()), core = s.slides[1].items.find((i) => i.label?.text === "Core");
+  assert.deepEqual([core.x, core.y, core.w, core.h], [1000, 200, 400, 200]);
+  assert.equal(core.label.fs, 40);
+  assert.deepEqual(s.slides[1].view, [0, 0, 800, 450]);
+  const r = check(d.toJSON());
+  assert.equal(r.errors + r.warnings, 0);
+  assert.match(r.transitions[0].notes.join(), /camera moves in/);
+  assert.deepEqual(r.transitions[0].morph, []);
+});
+
+test("board cards turn to colour once covered and stay that way", () => {
+  const d = new Deck();
+  const board = d.board({ title: "Agenda", topics: ["One", "Two", "Three"] });
+  const frames = board.tour();
+  assert.equal(frames.length, 5);
+  const s = loadScene(d.toJSON());
+  const fill = (slide, label) => s.slides[slide].items.find((i) => i.label?.text === label).bg;
+  assert.equal(fill(0, "One"), fill(0, "Two"), "all grey at first");
+  assert.notEqual(fill(1, "One"), fill(0, "One"), "focused card is in colour");
+  assert.equal(fill(2, "One"), fill(1, "One"), "and stays in colour");
+  assert.equal(fill(2, "Three"), fill(0, "Three"), "later cards still grey");
+  assert.ok(s.slides.slice(1, 4).every((sl) => sl.view && sl.drift));
+  const r = check(d.toJSON());
+  assert.equal(r.errors + r.warnings, 0);
+});

@@ -48,6 +48,7 @@ a label identical to keep the thing on screen, and give something a new label to
 | `fade` `draw` `pop` `rise` | how new shapes arrive (`fade` is the default) |
 | `slow`, `fast` | change the speed |
 | `nostagger` | bring new shapes in all at once instead of left to right |
+| `drift` | a slow camera push-in and sway while the slide is on screen |
 
 Tags combine, separated by spaces or commas: `[zoom pop slow]`. `fade` is both a transition and an appear style: the
 first transition word in the brackets is the transition, so `[fade]` cross-fades and `[morph fade]` morphs with new

@@ -89,7 +89,7 @@ export async function runRecord(o, out) {
     const ctx = await browser.newContext({ viewport: { width: o.width, height }, recordVideo: { dir, size: { width: o.width, height } } });
     const page = await ctx.newPage();
     const t0 = Date.now(), at = () => ((Date.now() - t0) / 1000).toFixed(1).padStart(5);
-    await page.goto(`${srv.base}/player/?file=/deck.excalidraw`);
+    await page.goto(`${srv.base}/player/?file=/deck.excalidraw&nohud`); // recordings are for sharing: no slide counter
     const count = await page.evaluate(() => window.__deck.ready);
     const settle = async () => {
       await page.waitForFunction(() => !window.__deck.busy, null, { timeout: 30000 });

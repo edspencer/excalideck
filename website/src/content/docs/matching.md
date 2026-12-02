@@ -28,6 +28,13 @@ Coming back out is the same thing in reverse: go to a slide where it's a box aga
 
 <img class="shot" src="/media/drilldown.gif" width="720" height="405" loading="lazy" alt="Upload Service zooms open into a region showing the steps inside it, then the view pulls back out" />
 
+## Matching by key
+
+A shape can carry a **key**, a name that matches it across slides instead of its label. It's for the things that have
+no label to go by: a background, a picture, a decoration. In a script it's an option, `f.image("team.jpg", { key:
+"team photo", ... })`; in the file it's `customData.excalideck.key`, which Excalidraw keeps but has no menu for. A key
+wins over the label.
+
 ## Seeing what matched
 
 You don't have to guess. `excalideck check` lists, for every transition, what morphs, clones, re-attaches, enters and

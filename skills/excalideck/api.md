@@ -30,6 +30,8 @@ Every drawing method returns a handle `{ el, id, x, y, w, h, cx, cy, right, bott
 | `speed` | `slow` · `fast` |
 | `stagger` | `false` to bring new shapes in all at once |
 | `at` | `[x, y]` canvas position. Default: a grid. Use a far-away position for `camera` |
+| `drift` | `true`: slow camera push-in/sway while the slide is up |
+| `view` | `[x, y, w, h]`: show only that part, scaled to fill the frame (kept 16:9, inside the frame). Same shapes + different view on the next slide = a camera move |
 
 The frame is named `NN title [tags]`, which is what the player reads.
 
@@ -46,6 +48,19 @@ The frame is named `NN title [tags]`, which is what the player reads.
 | `f.row(labels, { x, y, gap=60, ...boxOptions })` | boxes left→right; returns handles |
 | `f.column(labels, { x, y, gap=40, ...boxOptions })` | boxes top→bottom; returns handles |
 | `f.measure(text, size)` | `{ w, h }` of text in px |
+| `f.background(color, { grid, gridColor })` | fills the slide behind everything; `grid` cell px. Key `"background"`, so it morphs |
+| `f.image(src, { x, y, w, h, key, saturation, opacity })` | embeds a png/jpg/gif/webp/svg (path, file URL or data: URL). `saturation: 0` = greyscale. Give a `key` to morph it |
+
+`text()`, `box()`, `image()` also take `key` (match across slides by this name instead of the label) and `order`
+(arrive before (<0) or after (>0) the left-to-right order).
+
+## `deck.board(options)` — topic-card agenda
+Options: `topics` (≤ 9; string or `{ title, color, image }`), `title`, `subtitle`, `corner`, `background` (`"#2fa58a"`),
+`grid` (80), `keepColor` (true), `drift` (true), `grey`, `textColor`.
+Methods, each adds one slide (and takes `transition`, `appear`, `speed`, `drift`, `name`, `at`):
+`board.overview()` · `board.focus(i)` (camera towards card i, 0-based; it colours in) · `board.zoom(i)` (card fills the
+screen) · `board.tour()` (overview → focus each → overview). Covered cards stay in colour; `mark: false` on any of these
+lights a card for that slide only (a preview).
 
 ## `PALETTE`
 `blue green violet yellow orange red cyan teal pink gray`. Each is `[stroke, fill]`,
