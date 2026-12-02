@@ -3,13 +3,35 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { Deck } from "../lib/excalideck.mjs";
 import { loadScene, match, parseFrameName, textWidth } from "../src/scene.js";
-import { check } from "../src/check.js";
+import { check, formatReport } from "../src/check.js";
 
 test("frame names carry order and transition tags", () => {
   const p = parseFrameName("03 Opening the box [zoom pop slow]");
   assert.equal(p.num, 3); assert.equal(p.title, "Opening the box");
   assert.equal(p.mode, "zoom"); assert.equal(p.appear, "pop"); assert.equal(p.speed, 1.6);
   assert.deepEqual(parseFrameName("Intro [wobble]").unknownTags, ["wobble"]);
+  assert.equal(parseFrameName("Intro [fast]").speed, 0.6);
+  assert.equal(parseFrameName("Intro [normal]").speed, 1);
+  assert.equal(parseFrameName("Intro [zoom speed=0.8]").speed, 0.8);
+  assert.equal(parseFrameName("Intro [speed=2]").speed, 2);
+  for (const bad of ["speed=0", "speed=-1", "speed=fast", "speed="]) {
+    const p = parseFrameName(`Intro [${bad}]`);
+    assert.equal(p.speed, 1, bad); assert.deepEqual(p.unknownTags, [bad]);
+  }
+});
+
+test("speed takes slow, normal, fast or a number, and check reports it", () => {
+  const d = new Deck();
+  const names = [undefined, "slow", "normal", "fast", 0.8, 1].map((speed, i) => d.frame(`S${i}`, { speed }).name);
+  assert.deepEqual(names, ["01 S0", "02 S1 [slow]", "03 S2", "04 S3 [fast]", "05 S4 [speed=0.8]", "06 S5"]);
+  assert.deepEqual(loadScene(d.toJSON()).slides.map((s) => s.speed), [1, 1.6, 1, 0.6, 0.8, 1]);
+  for (const bad of ["medium", 0, -1, NaN, Infinity]) assert.throws(() => new Deck().frame("x", { speed: bad }), /speed/);
+  const r = check(d.toJSON());
+  assert.equal(r.transitions[3].speed, 0.8);
+  assert.match(formatReport(r), /5\. S4 {2}\[morph \+ fade, ×0\.8\]/);
+  assert.match(formatReport(r), /4 → 5 {2}morph \+ fade, ×0\.8: S4/);
+  const hand = check({ elements: [{ id: "f", type: "frame", x: 0, y: 0, width: 800, height: 450, name: "01 Hi [speed=abc]" }] });
+  assert.match(hand.slides[0].issues[0].msg, /speed takes a positive number/);
 });
 
 test("text widths come from real font metrics", () => {
@@ -121,6 +143,38 @@ test("board cards turn to colour once covered and stay that way", () => {
   assert.ok(s.slides.slice(1, 4).every((sl) => sl.view && sl.drift));
   const r = check(d.toJSON());
   assert.equal(r.errors + r.warnings, 0);
+});
+
+test("board moves are slow unless told otherwise, and tour() passes its options to every slide", () => {
+  const speeds = (d) => loadScene(d.toJSON()).slides.map((s) => s.speed);
+  const d1 = new Deck();
+  d1.board({ topics: ["One", "Two"] }).tour();
+  assert.deepEqual(speeds(d1), [1, 1.6, 1.6, 1.6], "board moves default to slow");
+
+  const d2 = new Deck();
+  const b2 = d2.board({ topics: ["One", "Two"] });
+  b2.overview(); b2.focus(0, { speed: "normal" }); b2.focus(1, { speed: 0.8 });
+  assert.deepEqual(speeds(d2), [1, 1, 0.8], "normal overrides the board's slow default");
+
+  const d3 = new Deck();
+  const b3 = d3.board({ topics: ["One", "Two", "Three"] });
+  const frames = b3.tour({ name: "Agenda", at: [5000, 5000], speed: "fast", transition: "camera", appear: "pop", drift: false, mark: false });
+  const s = loadScene(d3.toJSON()).slides;
+  assert.equal(frames.length, 5);
+  assert.deepEqual(s.map((x) => x.speed), [0.6, 0.6, 0.6, 0.6, 0.6]);
+  assert.deepEqual(s.map((x) => x.mode), Array(5).fill("camera"));
+  assert.deepEqual(s.map((x) => x.appear), Array(5).fill("pop"));
+  assert.ok(s.every((x) => !x.drift), "drift: false reaches every slide");
+  assert.deepEqual(s.map((x) => x.title), ["Agenda", "One", "Two", "Three", "Overview"], "name is for the first slide only");
+  assert.deepEqual([frames[0].x, frames[0].y], [5000, 5000]);
+  assert.ok(frames.slice(1).every((f) => f.x !== 5000 || f.y !== 5000), "at is for the first slide only");
+  assert.equal(b3.visited.size, 0, "mark: false reaches the focus slides");
+
+  const d4 = new Deck();
+  d4.board({ topics: ["One", "Two"] }).tour({ zoom: true, speed: 0.8 });
+  const z = loadScene(d4.toJSON()).slides;
+  assert.deepEqual(z.map((x) => x.speed), [0.8, 0.8, 0.8, 0.8]);
+  assert.ok(z[1].view && z[2].view && !z[3].view, "zoom: true still zooms, and the closing overview has no view");
 });
 
 test("board cards can be a picture, words or both, and boards can sit on the deck's own background", () => {

@@ -37,7 +37,7 @@ Run scripts with `excalideck build talk.mjs`, which resolves the `excalideck` im
 |---|---|
 | `transition` | `morph` (default), `zoom`, `camera`, `fade` or `cut`: how the deck arrives at this slide |
 | `appear` | `fade` (default), `pop`, `draw` or `rise`: how new shapes arrive |
-| `speed` | `slow` or `fast` |
+| `speed` | `slow` (1.6× as long), `normal` or `fast` (0.6×), or a number that multiplies the length, like `0.8` ([Speed and stagger](/transitions/#speed-and-stagger)) |
 | `stagger` | `false` to bring new shapes in all at once |
 | `at` | `[x, y]`, the frame's place on the canvas. Default: the next place on a grid. Put it far away for `camera` |
 | `drift` | `true` for a slow camera drift while the slide is on screen ([Drift](/transitions/#drift)) |

@@ -40,9 +40,13 @@ How shapes that weren't on the previous slide arrive. They come in left to right
 
 | Tag | Option | |
 |---|---|---|
-| `slow` | `speed: "slow"` | about 1.6× as long |
-| `fast` | `speed: "fast"` | about 0.6× as long |
+| `slow` | `speed: "slow"` | 1.6× as long |
+| `normal` | `speed: "normal"` | the usual length. Only needed to undo a default, like a board's `slow` |
+| `fast` | `speed: "fast"` | 0.6× as long |
+| `speed=0.8` | `speed: 0.8` | any positive number multiplies the length: below 1 is quicker, above 1 slower |
 | `nostagger` | `stagger: false` | new shapes all arrive at once instead of left to right |
+
+`excalideck check` shows a slide's speed next to its transition when it isn't the usual one, as `×1.6` or `×0.8`.
 
 ## Drift
 
