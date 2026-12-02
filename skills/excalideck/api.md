@@ -41,7 +41,7 @@ The frame is named `NN title [tags]`, which is what the player reads.
 | `f.title(text, o?)` | 48px heading at (64, 44) |
 | `f.caption(text, o?)` | 20px grey text on the bottom edge |
 | `f.text(text, { x, y, size=20, color, align="left"\|"center"\|"right", opacity })` | for `center`, `x` is the centre |
-| `f.box(label, o)` | labelled shape. `x, y` (top-left) or `cx, cy` (centre); `w, h` (auto-fit if omitted); `color` (palette key, default `blue`); `shape` `rectangle`\|`ellipse`\|`diamond`; `size` (font px, 20); `dashed`; `opacity` 0–100; `strokeWidth`; `stroke`/`fill` (hex overrides); `textColor` |
+| `f.box(label, o)` | labelled shape. `x, y` (top-left) or `cx, cy` (centre); `w, h` (auto-fit if omitted); `color` (palette key, default `blue`); `shape` `rectangle`\|`ellipse`\|`diamond`; `size` (font px, 20); `dashed`; `opacity` 0–100; `strokeWidth`; `stroke`/`fill` (hex overrides); `textColor`; `round: false` (square corners); `roughness` |
 | `f.region(label, o)` | dashed grouping box, label top-left. `x, y, w, h` or `around: [handles]` + `pad` (40) + `top` (50); `color`; `size` (24); `opacity`; `solid`; `fill`. Placed behind the shapes it contains |
 | `f.arrow(from, to, o?)` | bound at both ends. `label`; `labelSize` (18); `dashed`; `color` (hex); `strokeWidth`; `opacity`; `via: [[x, y], …]` bend points (sharp; `curved: true` to smooth); `both` (two heads); `none` (no head) |
 | `f.badge(n, { x, y, color })` | 46px numbered circle for step numbers |
@@ -55,8 +55,10 @@ The frame is named `NN title [tags]`, which is what the player reads.
 (arrive before (<0) or after (>0) the left-to-right order).
 
 ## `deck.board(options)` — topic-card agenda
-Options: `topics` (≤ 9; string or `{ title, color, image }`), `title`, `subtitle`, `corner`, `background` (`"#2fa58a"`),
-`grid` (80), `keepColor` (true), `drift` (true), `grey`, `textColor`.
+Options: `topics` (≤ 9; string or `{ title, image, color, name }`: words, picture, or both; `name` labels the slide for a
+picture-only card), `title`, `subtitle`, `corner`, `background` (`"#2fa58a"`, or `"none"` to sit on the deck's white),
+`grid` (80; 0 off), `cards` (`"clean"` square photo cards, default when any topic has an image; `"sketch"` hand-drawn),
+`outline`, `keepColor` (true), `drift` (true), `grey`, `textColor`. Text and outline colours default to suit the background.
 Methods, each adds one slide (and takes `transition`, `appear`, `speed`, `drift`, `name`, `at`):
 `board.overview()` · `board.focus(i)` (camera towards card i, 0-based; it colours in) · `board.zoom(i)` (card fills the
 screen) · `board.tour()` (overview → focus each → overview). Covered cards stay in colour; `mark: false` on any of these

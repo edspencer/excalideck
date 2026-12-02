@@ -90,18 +90,44 @@ Each call takes `transition`, `appear`, `speed`, `drift`, `name` and `at` to cha
 
 | Option | Default | |
 |---|---|---|
-| `topics` | | up to 9. Each is a string, or `{ title, color, image }`. `color` is a `PALETTE` key; `image` a picture for the card, shown in greyscale until the card is covered |
+| `topics` | | up to 9. Each is a string, or `{ title, image, color, name }`: words, a picture, or both. `image` is shown in greyscale until the card is covered. `color` is a `PALETTE` key, for cards without a picture. `name` is what the slide is called when the card has no title |
 | `title`, `subtitle` | | above the cards. Without a title, the cards use more of the slide |
 | `corner` | | small text in the bottom-left corner of the whole-board slides: your name, the event |
-| `background` | `"#2fa58a"` | the board colour |
-| `grid` | `80` | grid cell size in px; `0` for none |
+| `background` | `"#2fa58a"` | the board colour, or `"none"` for no background: the board sits on the deck's own (white unless you set `new Deck({ background })`) |
+| `grid` | `80` | grid cell size in px; `0` for none. Off when there's no background |
+| `cards` | `"clean"` if any topic has a picture, else `"sketch"` | `"clean"`: square corners and straight edges, which suit photos. `"sketch"`: rounded and hand-drawn |
+| `outline` | white on a dark board, near-black on a light one | the colour of the card outlines |
 | `keepColor` | `true` | `false` turns covered cards grey again when you move on |
 | `drift` | `true` | |
 | `grey` | `"#5c676b"` | the colour of cards not yet covered |
-| `textColor` | `"#f4f6f2"` | the title, subtitle and corner text |
+| `textColor` | near-white on a dark board, near-black on a light one | the title, subtitle and corner text |
 
 Cards are 16:9, laid out in rows: three in one row, four in two rows of two, five as three and two, and so on.
-Card labels shrink to fit. Use `\n` to break a long one.
+Card labels shrink to fit. Use `\n` to break a long one. On a picture, the words sit on a soft dark band so they stay
+readable.
+
+### Pictures, words, or both
+
+```js
+topics: [
+  { title: "Bull, Bear & Beyond", image: "media/wall-street.jpg" },   // a picture with words on it
+  { name: "The AI story", image: "media/train.jpg" },                 // just the picture
+  { title: "How to Invest", color: "green" },                         // just words, on a coloured card
+]
+```
+
+### On a white slide
+
+`background: "none"` leaves the board's background out, so it sits on the deck's own, and the title, subtitle,
+corner text and card outlines turn dark to suit. Use it when the rest of your deck is white and you'd like the board
+to match.
+
+### Filling the screen
+
+A window is rarely exactly 16:9, so the player shows bars beside or above each slide. When a slide has a background
+(a board's, or any filled shape covering the whole slide), the player paints the bars in that colour and carries its
+grid on into them, so the board fills the screen. It changes only what's drawn outside the slide: the file and
+rendered PNGs are the same.
 
 ## The parts, on their own
 

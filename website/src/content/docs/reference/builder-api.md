@@ -79,12 +79,15 @@ on editing in Excalidraw. [Transitions](/transitions/) describes the options.
 | `shape` | `rectangle` (default), `ellipse` or `diamond` |
 | `color` | a `PALETTE` key (default `blue`) |
 | `stroke`, `fill`, `textColor` | hex colours, overriding the palette |
+| `round` | `false` for square corners |
+| `roughness` | `0` clean, `1` sketchy, `2` very sketchy; overrides the deck's |
 | `size` | the label's font size in px (default `20`) |
 | `dashed` | a dashed outline |
 | `opacity` | `0` to `100` |
 | `strokeWidth` | |
 
-Use `\n` in a label to break it over two lines.
+Use `\n` in a label to break it over two lines. An empty label, `""`, gives a shape with no text; give it a `key` so it
+can morph.
 
 ### `f.region(label, options)`
 

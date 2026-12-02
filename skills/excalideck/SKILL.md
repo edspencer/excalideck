@@ -123,7 +123,8 @@ board.overview(); board.focus(1);                       // back to the board: ca
 // or just board.tour(): overview → each card → overview
 ```
 Offer it when the talk has 3–9 clear sections. Topic titles: 2–4 words, `\n` to split. `image:` per topic for a
-photo (greyscale until covered). `board.tour({ mark: false })` previews every card without marking it covered.
+photo (greyscale until covered); a topic can be words, a photo, or both. `background: "none"` puts the board on a
+white deck instead of the teal grid. `board.tour({ mark: false })` previews every card without marking it covered.
 A whole talk built this way: `${CLAUDE_PLUGIN_ROOT}/examples/snapline-board/build.mjs`.
 
 **Close-up without a drill-down**: `deck.frame(t, { view: [x, y, w, h] })` shows part of the same drawing scaled up;

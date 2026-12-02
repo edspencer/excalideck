@@ -327,15 +327,43 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
 
   // a fine board grid: a line every `grid` px, and fainter ones at quarters (positions are relative to the shape)
   function drawGrid(it, st, a) {
-    const w = st.w, h = st.h, g = st.grid, c = col(it.gridColor);
-    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, w, h); ctx.clip(); ctx.setLineDash([]);
+    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, st.w, st.h); ctx.clip();
+    gridLines(col(it.gridColor), st.grid, 0, 0, st.w, st.h, a);
+    ctx.restore();
+  }
+  // lines on multiples of the cell size (origin at 0,0 in the current transform), between (x0,y0) and (x1,y1)
+  function gridLines(c, g, x0, y0, x1, y1, a) {
+    ctx.setLineDash([]);
     for (const [step, mul] of [[g / 4, 0.5], [g, 1]]) {
       if (step * ctx.getTransform().a < 3 * dpr) continue; // too dense to see: skip
       ctx.beginPath();
-      for (let x = step; x < w; x += step) { ctx.moveTo(x, 0); ctx.lineTo(x, h); }
-      for (let y = step; y < h; y += step) { ctx.moveTo(0, y); ctx.lineTo(w, y); }
+      for (let x = Math.ceil(x0 / step) * step; x <= x1; x += step) { ctx.moveTo(x, y0); ctx.lineTo(x, y1); }
+      for (let y = Math.ceil(y0 / step) * step; y <= y1; y += step) { ctx.moveTo(x0, y); ctx.lineTo(x1, y); }
       ctx.strokeStyle = rgba(c, mul * a); ctx.lineWidth = Math.max(1, g / 80); ctx.stroke();
     }
+  }
+
+  // The window is rarely exactly 16:9, so there are bars beside or above the frame. When a slide has a backdrop (a
+  // filled rectangle covering the whole frame, like a board's background), paint the bars in its colour and carry its
+  // grid on into them, blending as slides change, so the slide seems to fill the screen. Only the bars are painted:
+  // the slide itself, the file and rendered PNGs are untouched.
+  const isBackdrop = (it, sl) => it && !it.pts && it.type === "rectangle" && it.x <= 1 && it.y <= 1 &&
+    it.x + it.w >= sl.w - 1 && it.y + it.h >= sl.h - 1 && col(it.bg)[3] > 0.99 && it.fillStyle === "solid";
+  function paintBars(tr, T, A, B, w, h) {
+    const p = tr.pairs.find((q) => (q.b ? isBackdrop(q.b, B) : isBackdrop(q.a, A)));
+    if (!p) return;
+    const ev = evaluate(tr, p, T), st = ev.st, it = p.b || p.a, a = clamp(st.op * ev.fillA);
+    if (a <= 0.002) return;
+    const m = ctx.getTransform().invertSelf();
+    const pts = [[0, 0], [canvas.width, 0], [0, canvas.height], [canvas.width, canvas.height]].map(([x, y]) => [m.a * x + m.c * y + m.e, m.b * x + m.d * y + m.f]);
+    const x0 = Math.min(...pts.map((q) => q[0])), y0 = Math.min(...pts.map((q) => q[1]));
+    const x1 = Math.max(...pts.map((q) => q[0])), y1 = Math.max(...pts.map((q) => q[1]));
+    ctx.save();
+    // fully opaque: paint under the frame too, so no light seam shows at its anti-aliased edge. Fading: outside only,
+    // so the frame doesn't get the colour twice
+    if (a < 0.999) { ctx.beginPath(); ctx.rect(x0, y0, x1 - x0, y1 - y0); ctx.rect(0, 0, w, h); ctx.clip("evenodd"); }
+    ctx.globalAlpha = a; ctx.fillStyle = rgba(st.bg); ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+    if (st.grid > 2) { ctx.translate(st.x, st.y); gridLines(col(it.gridColor), st.grid, x0 - st.x, y0 - st.y, x1 - st.x, y1 - st.y, 1); }
     ctx.restore();
   }
 
@@ -597,7 +625,9 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
     clear();
     ctx.save();
     let more = false;
-    const local = (w, h, amp) => { setView(drifted({ x: 0, y: 0, w, h }, amp, now)); clipTo(w, h); if (amp > 0) more = true; };
+    const local = (w, h, amp, tr, T, A, B) => {
+      setView(drifted({ x: 0, y: 0, w, h }, amp, now)); paintBars(tr, T, A, B, w, h); clipTo(w, h); if (amp > 0) more = true;
+    };
     if (ovAnim) {
       const t = clamp((now - ovAnim.t0) / ovAnim.dur), e = ease(t);
       const r = flyRect(ovAnim.a, ovAnim.b, t), amp = lerp(ovAnim.ampA, ovAnim.ampB, e);
@@ -610,13 +640,13 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
       const done = T >= tr.dur;
       if (done) anim = null;
       const t = ease(clamp(T / (tr.dur || 1))), amp = lerp(driftAmp(tr.A), driftAmp(tr.B), done ? 1 : t);
-      if (done || tr.mode === "cut") { local(tr.B.w, tr.B.h, driftAmp(tr.B)); renderTransition(staticOf(tr.B), 0); }
+      if (done || tr.mode === "cut") { local(tr.B.w, tr.B.h, driftAmp(tr.B), staticOf(tr.B), 0, tr.B, tr.B); renderTransition(staticOf(tr.B), 0); }
       else if (tr.mode === "camera") drawWorld(drifted(flyRect(rectOf(tr.A), rectOf(tr.B), T / tr.dur), amp, now));
-      else { local(lerp(tr.A.w, tr.B.w, t), lerp(tr.A.h, tr.B.h, t), amp); renderTransition(tr, T); }
+      else { local(lerp(tr.A.w, tr.B.w, t), lerp(tr.A.h, tr.B.h, t), amp, tr, T, tr.A, tr.B); renderTransition(tr, T); }
       more = more || !done;
     } else {
       const s = scene.slides[idx];
-      local(s.w, s.h, driftAmp(s));
+      local(s.w, s.h, driftAmp(s), staticOf(s), 0, s, s);
       renderTransition(staticOf(s), 0);
     }
     ctx.restore();
