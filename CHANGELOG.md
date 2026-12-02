@@ -1,5 +1,20 @@
 # excalideck
 
+## 0.5.0
+
+### Minor Changes
+
+- [`7259a22`](https://github.com/edspencer/excalideck/commit/7259a229b274e4b68fc8f821512f8258870bd172) Thanks [@edspencer](https://github.com/edspencer)! - A heavy display font: Lilita One, one of Excalidraw's own fonts, is now bundled with the player. Use it with
+  `font: "lilita"` on a deck, on a board (for its title and card labels), or on a single `text()` or `box()`.
+
+- [`e50890e`](https://github.com/edspencer/excalideck/commit/e50890e976b182aa787b243b490139f573e56d0c) Thanks [@edspencer](https://github.com/edspencer)! - `speed` takes `"normal"` and numbers as well as `"slow"` and `"fast"`. `speed: "normal"` gives a board move the usual
+  speed instead of the board's slow default, and `speed: 0.8` multiplies a transition's length by 0.8. In a hand-made
+  deck the tags are `[normal]` and `[speed=0.8]`, and `excalideck check` shows any speed that isn't the usual one.
+  
+  `board.tour()` now passes its options (`speed`, `transition`, `appear`, `drift`, `mark`) to every slide it adds,
+  including the closing overview. Before, the focus slides only got `mark` and the closing overview got nothing.
+  `name` and `at` still go to the first slide only.
+
 ## 0.4.0
 
 ### Minor Changes
