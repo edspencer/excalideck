@@ -1,0 +1,10 @@
+---
+"excalideck": minor
+---
+
+Topic boards: `deck.board()` makes an agenda of topic cards that start grey, turn to colour as you cover them, and
+that the camera moves between, for opening a talk and coming back to between sections. It's built from new pieces
+you can use anywhere: a `view` frame option (a camera inside one slide), a `drift` tag and option (a slow camera
+push-in while a slide is up; D toggles it), `f.background()` with an optional grid, `f.image()` with greyscale
+`saturation`, and `key` and `order` options for matching shapes by name and choosing when they arrive. The player
+now clips each slide to its frame, as Excalidraw does, and brings a full-slide background in before everything else.

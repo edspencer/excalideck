@@ -51,6 +51,7 @@ export default defineConfig({
 						{ label: 'Make decks with Claude Code', slug: 'claude-code' },
 						{ label: 'Make decks in Excalidraw', slug: 'by-hand' },
 						{ label: 'Write decks as code', slug: 'decks-as-code' },
+						{ label: 'Open with a topic board', slug: 'board' },
 					],
 				},
 				{

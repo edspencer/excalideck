@@ -85,7 +85,8 @@ Renaming a box ("Orders" → "Order Service") makes it fade out and a new one fa
 | `pop` | scale up with overshoot. Good for adding a few new components |
 | `rise` | drift up. Good for title slides |
 
-Options: `speed: "slow" | "fast"`, `stagger: false`.
+Options: `speed: "slow" | "fast"`, `stagger: false`, `drift: true` (slow camera sway while on screen),
+`view: [x, y, w, h]` (camera inside the slide).
 
 ## Recipes
 
@@ -110,6 +111,23 @@ Then go back to normal opacity on the next slide.
 **Scale-out / replication**: draw N copies with the same label: they clone out of the single original.
 
 **Before/after**: keep labels, move boxes. Or change a box's colour to show it was replaced.
+
+**Topic board** (an agenda opener, and a "you are here" between sections): a teal board of 16:9 topic cards that
+start grey, turn to colour once covered, and that the camera moves between.
+```js
+const board = deck.board({ title: "The Big Picture", subtitle: "Five ideas", corner: "Name · Event",
+  topics: [{ title: "Where We\nAre Today", color: "blue" }, { title: "What's Next", color: "violet" } /* ≤ 9 */] });
+board.overview(); board.focus(0); board.zoom(0);       // board → camera on card 1 → card 1 fills the screen
+deck.frame("Where we are today", { transition: "fade" }) /* …section slides… */;
+board.overview(); board.focus(1);                       // back to the board: card 1 stays in colour
+// or just board.tour(): overview → each card → overview
+```
+Offer it when the talk has 3–9 clear sections. Topic titles: 2–4 words, `\n` to split. `image:` per topic for a
+photo (greyscale until covered). Example: `${CLAUDE_PLUGIN_ROOT}/examples/board/build.mjs`.
+
+**Close-up without a drill-down**: `deck.frame(t, { view: [x, y, w, h] })` shows part of the same drawing scaled up;
+consecutive slides with the same shapes and different views read as a camera move. Add `drift: true` for a slow
+documentary push-in on a slide that stays up a while.
 
 ## Layout and style rules
 

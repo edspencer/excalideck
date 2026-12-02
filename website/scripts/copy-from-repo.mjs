@@ -19,6 +19,7 @@ const copies = [
 	['src/scene.js', 'public/src/scene.js'],
 	['src/metrics.js', 'public/src/metrics.js'],
 	['examples/snapline/snapline.excalidraw', 'public/examples/snapline/snapline.excalidraw'],
+	['examples/board/board.excalidraw', 'public/examples/board/board.excalidraw'],
 	['media', 'public/media'],
 	// The brand kit (brand/README.md). The header logo goes through astro:assets, so it lives under src/.
 	['brand/favicon.svg', 'public/favicon.svg'],

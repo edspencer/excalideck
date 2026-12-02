@@ -17,7 +17,7 @@ export function textWidth(line, fontSize, fontFamily = 5) {
 /** "03 Opening the box [zoom pop]" → { num: 3, title, mode: "zoom", appear: "pop", … } */
 export function parseFrameName(name = "", idx = 0) {
   const tags = [...name.matchAll(/\[([^\]]*)\]/g)].flatMap((m) => m[1].toLowerCase().split(/[\s,]+/)).filter(Boolean);
-  let mode = null, appear = null, speed = 1, stagger = true;
+  let mode = null, appear = null, speed = 1, stagger = true, drift = false;
   const unknown = [];
   for (const t of tags) {
     if (TRANSITIONS.includes(t) && !mode) mode = t;
@@ -25,11 +25,12 @@ export function parseFrameName(name = "", idx = 0) {
     else if (t === "slow") speed = 1.6;
     else if (t === "fast") speed = 0.6;
     else if (t === "nostagger") stagger = false;
+    else if (t === "drift") drift = true;
     else unknown.push(t);
   }
   const num = name.match(/^\s*(\d+(?:\.\d+)?)/);
   const title = name.replace(/\[[^\]]*\]/g, "").replace(/^\s*\d+(\.\d+)?\s*[.:\-–—)]?\s*/, "").trim();
-  return { mode, appear, speed, stagger, unknownTags: unknown, num: num ? parseFloat(num[1]) : null, title: title || `Slide ${idx + 1}` };
+  return { mode, appear, speed, stagger, drift, unknownTags: unknown, num: num ? parseFloat(num[1]) : null, title: title || `Slide ${idx + 1}` };
 }
 
 /**
@@ -66,7 +67,7 @@ export function loadScene(data, opts = {}) {
       it.startKey = s; it.endKey = t;
       it.key = s || t ? `A:${s || "?"}>${t || "?"}` : null;
     }
-    return { ...fr, id: fr.el.id, x: fx, y: fy, w: fr.el.width, h: fr.el.height, items };
+    return { ...fr, id: fr.el.id, x: fx, y: fy, w: fr.el.width, h: fr.el.height, view: fr.el.customData?.excalideck?.view || null, items };
   });
   return { slides, bg: data.appState?.viewBackgroundColor || "#ffffff" };
 }
@@ -78,6 +79,15 @@ function makeItem(e, fx, fy, label, z, files, opts) {
     strokeStyle: e.strokeStyle || "solid", rough: e.roughness ?? 1, op: (e.opacity ?? 100) / 100,
     seed: e.seed || 1, round: !!e.roundness, roundValue: e.roundness?.value, key: null,
   };
+  // excalideck extras, kept in Excalidraw's customData so the file still opens anywhere:
+  //   key        match this element by name across slides (backgrounds, images, anything unlabelled)
+  //   grid       draw a grid of this cell size inside a rectangle (gridColor: its line colour)
+  //   saturation 0 = greyscale … 1 = full colour, for images
+  //   order      arrive earlier (lower) or later (higher) than reading order; default 0
+  const cd = e.customData?.excalideck || {};
+  if (cd.grid > 0) { it.grid = cd.grid; it.gridColor = cd.gridColor || "rgba(255,255,255,0.08)"; }
+  if (cd.saturation != null) it.sat = clamp01(cd.saturation);
+  if (Number.isFinite(cd.order)) it.order = cd.order;
   if (label) it.label = { id: label.id, text: label.text, fs: label.fontSize, fam: label.fontFamily, align: label.textAlign,
     valign: label.verticalAlign, color: label.strokeColor, lh: label.lineHeight || 1.25, op: (label.opacity ?? 100) / 100 };
   switch (e.type) {
@@ -103,8 +113,11 @@ function makeItem(e, fx, fy, label, z, files, opts) {
     default:
       return null; // frames, embeds — not drawn
   }
+  if (cd.key != null && cd.key !== "") it.key = "K:" + norm(cd.key);
   return it;
 }
+
+const clamp01 = (v) => Math.max(0, Math.min(1, Number(v) || 0));
 
 // remember where on its shape's outline an arrow end attaches, so it can stay glued while the shape moves
 function attachInfo(arrow, target, i) {
@@ -180,6 +193,7 @@ export function zoomAnchor(pairs) {
 export function describe(it) {
   if (!it) return "?";
   if (it.label) return `${it.type} "${it.label.text.replace(/\n/g, " ")}"`;
+  if (it.key?.startsWith("K:")) return `${it.type} "${it.key.slice(2)}"`;
   if (it.text) return `text "${it.text.text.replace(/\n/g, " ").slice(0, 40)}"`;
   if (it.pts && it.type !== "freedraw") return `${it.type} ${pretty(it.startKey)} → ${pretty(it.endKey)}`;
   return `${it.type} at ${Math.round(it.x)},${Math.round(it.y)}`;
