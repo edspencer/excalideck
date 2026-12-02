@@ -179,6 +179,7 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
 
   // ── drawing ─────────────────────────────────────────────────────────────────
   const drawableCache = new Map();
+  const stats = { redraws: 0 }; // shapes drawn afresh by rough.js (each one re-rolls its wobble); for tests
   function adjustRough(type, st, round) {
     const r = st.rough;
     if (type === "arrow" || type === "line") return r;
@@ -194,6 +195,7 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
     const key = [it.seed, type, r5(st.w), r5(st.h), r5(st.sw), r5(st.rough * 4), it.strokeStyle, it.fillStyle, hasFill, it.round, ptsKey, it.heads?.join()].join("|");
     let d = drawableCache.get(key);
     if (d) return d;
+    stats.redraws++;
     if (drawableCache.size > 4000) drawableCache.clear();
     const dashed = it.strokeStyle !== "solid";
     const o = { seed: it.seed, roughness: adjustRough(type, st, it.round), strokeWidth: dashed ? st.sw + 0.5 : st.sw,
@@ -397,6 +399,65 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
     ctx.restore();
   }
 
+  // ── drawing a shape that is only being scaled ──────────────────────────────
+  // rough.js draws a shape from its size and its seed, so a box redrawn at a slightly different size on every frame
+  // gets slightly different wobbles every frame: the outline shimmers. When a shape is only moving and scaling (every
+  // shape in a camera move, a zoom, a pop), draw it once at a reference size and let the canvas scale the drawing,
+  // so its wobble stays put and just grows, like zooming into a photo. Labels likewise keep one layout.
+  function scaledFrom(p, ev) {
+    let ref;
+    if (p.kind === "morph") {
+      if (p.a.type !== p.b.type || p.eq) return null;
+      const A = p.a.label || p.a.text, B = p.b.label || p.b.text;
+      if (!!A !== !!B || (A && A.text !== B.text)) return null;
+      ref = p.sa;
+    } else if (p.kind === "exit") ref = p.sa;
+    else if (p.kind === "enter") ref = p.sb;
+    else return null;
+    const st = ev.st;
+    let k, tx, ty;
+    if (ref.pts) {
+      const n = ref.pts.length;
+      if (!st.pts || st.pts.length !== n || n < 2) return null;
+      const dr = Math.hypot(ref.pts[n - 1][0] - ref.pts[0][0], ref.pts[n - 1][1] - ref.pts[0][1]);
+      if (dr < 1) return null;
+      k = Math.hypot(st.pts[n - 1][0] - st.pts[0][0], st.pts[n - 1][1] - st.pts[0][1]) / dr;
+      tx = st.pts[0][0] - ref.pts[0][0] * k; ty = st.pts[0][1] - ref.pts[0][1] * k;
+      for (let i = 0; i < n; i++) if (Math.abs(ref.pts[i][0] * k + tx - st.pts[i][0]) + Math.abs(ref.pts[i][1] * k + ty - st.pts[i][1]) > 1) return null;
+    } else {
+      if (ref.w < 1 || ref.h < 1) return null;
+      k = st.w / ref.w;
+      if (Math.abs(st.h / ref.h - k) > 0.002 * k) return null;
+      tx = st.x - ref.x * k; ty = st.y - ref.y * k;
+    }
+    if (!(k > 0.01)) return null;
+    const rs = { ...st, x: ref.x, y: ref.y, w: ref.w, h: ref.h, pts: ref.pts, sw: st.sw / k, grid: st.grid / k, k: st.k / k };
+    return { k, tx, ty, rs };
+  }
+
+  function drawScaled(p, ev, { k, tx, ty, rs }) {
+    const it = p.b || p.a, e2 = { ...ev, st: rs };
+    ctx.save(); ctx.translate(tx, ty); ctx.scale(k, k);
+    const morph = p.kind === "morph";
+    if (it.type === "text") {
+      const T = it.text, fs = (morph ? lerp(p.a.text.fs * p.sa.k, T.fs * p.sb.k, ev.mix) : T.fs * ev.st.k) / k;
+      const color = morph ? rgba(lerpCol(p.sa.stroke, p.sb.stroke, ev.mix)) : rgba(ev.st.stroke);
+      if (ev.clip < 1) { ctx.beginPath(); ctx.rect(rs.x - 20, rs.y - 20, (rs.w + 40) * ev.clip, rs.h + 40); ctx.clip(); }
+      fillLines(layoutLines(T, rs, fs, 0, "top"), color, ev.st.op, false);
+    } else {
+      drawBody(it, it.type, rs, 1, e2);
+      const A = p.a?.label, B = p.b?.label, L = B || A;
+      if (L) {
+        const fs = (morph ? lerp(A.fs * p.sa.k, B.fs * p.sb.k, ev.mix) : L.fs * ev.st.k) / k;
+        const color = morph ? rgba(lerpCol(col(A.color), col(B.color), ev.mix)) : L.color;
+        const op = morph ? lerp(A.op, B.op, ev.mix) : L.op;
+        const lay = layoutLines({ ...L, align: it.pts ? "center" : L.align }, labelBox(it, rs), fs, it.pts ? 0 : 5, it.pts ? "middle" : L.valign);
+        fillLines(lay, color, ev.st.op * ev.labelA * op, !!it.pts);
+      }
+    }
+    ctx.restore();
+  }
+
   function renderTransition(tr, T) {
     const evs = new Map();
     for (const p of tr.pairs) if (!(p.b || p.a).pts) evs.set(p, evaluate(tr, p, T));
@@ -427,6 +488,8 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
     }
     for (const p of tr.pairs) {
       const ev = evs.get(p), it = p.b || p.a;
+      const sc = p.kind !== "static" && scaledFrom(p, ev);
+      if (sc) { drawScaled(p, ev, sc); continue; }
       if (it.type === "text") { drawText(p, ev); continue; }
       if (p.kind === "morph" && p.a.type !== p.b.type && !it.pts) {
         drawBody(p.a, p.a.type, ev.st, 1 - ev.mix, ev); drawBody(p.b, p.b.type, ev.st, ev.mix, ev);
@@ -570,9 +633,12 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
 
   // ── HUD, keys, file loading ─────────────────────────────────────────────────
   let hudT;
+  const stored = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch { return null; } };
+  let hudOn = !new URLSearchParams(location.search).has("nohud") && stored("excalideck.hud") !== "off";
   function hud(show) {
     const el = $("#hud");
     if (!scene) return;
+    if (!hudOn) { el.classList.remove("show"); return; }
     const s = scene.slides[idx], set = settingsFor(idx, Math.max(0, idx - 1));
     const ov = [over.mode && `T: ${over.mode}`, over.appear && `A: ${over.appear}`, over.speed !== 1 && `S: ×${over.speed}`].filter(Boolean);
     el.innerHTML = `<b>${idx + 1}/${scene.slides.length}</b> ${esc(s.title)}` +
@@ -602,6 +668,10 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
     else if (k === "f" || k === "F") document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
     else if (k === "h" || k === "H" || k === "?") $("#help").hidden = !$("#help").hidden;
     else if (k === "l" || k === "L") $("#file").click();
+    else if (k === "i" || k === "I") {
+      hudOn = !hudOn; stored("excalideck.hud", hudOn ? "on" : "off");
+      toast(`slide counter ${hudOn ? "on" : "off"}`); hud(true);
+    }
     else if (k === "d" || k === "D") { driftOn = !driftOn; toast(`drift ${driftOn ? "on (slides tagged [drift])" : "off"}`); requestDraw(); }
     else return;
     e.preventDefault();
@@ -660,5 +730,5 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
   if (STATIC) document.body.classList.add("static");
 
   window.__deck = { go, ready, get idx() { return idx; }, get count() { return scene?.slides.length ?? 0; },
-    get busy() { return !!anim || !!ovAnim; }, over };
+    get busy() { return !!anim || !!ovAnim; }, over, stats };
 }

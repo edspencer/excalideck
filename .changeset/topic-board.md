@@ -12,3 +12,8 @@ now clips each slide to its frame, as Excalidraw does, and brings a full-slide b
 `mark: false` on a board's `focus()`, `zoom()` or `tour()` previews a card without marking it covered. A new example,
 `examples/snapline-board`, tells the Snapline demo as a five-section talk that comes back to the board between
 sections.
+
+The player no longer shimmers when shapes scale: a shape that's only moving and scaling (in a camera move, a zoom
+or a pop) is drawn once and scaled, so its hand-drawn wobble stays put instead of being redrawn on every frame.
+I turns the slide counter in the corner on and off (remembered between visits, or `?nohud` in the URL), and
+`excalideck record` leaves it out of videos.

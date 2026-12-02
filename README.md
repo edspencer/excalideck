@@ -134,7 +134,7 @@ that don't apply (there's no `service`, as a deck presenter is started for a tal
 
 **Player keys:** → / Space / PageDown next (clickers work) · ← back · 1–9 jump · **O** overview of the whole
 board · **R** replay a transition · **T** / **A** try a different transition / appear style live · **S** slow
-motion · **L** load a file · **F** full screen · **D** drift on/off.
+motion · **L** load a file · **F** full screen · **D** drift on/off · **I** slide counter on/off.
 
 ## How it works
 
