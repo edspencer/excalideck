@@ -35,7 +35,10 @@ export function check(data) {
     const leaves = shapes.filter((x) => !regions.has(x));
     const marker = (it) => it.w <= 60 && it.h <= 60; // numbered badges etc. may sit on lines and edges on purpose
 
-    for (const t of s.unknownTags) push(issues, "warn", `unknown tag [${t}] in frame name "${s.name}"`);
+    for (const t of s.unknownTags) {
+      if (t.startsWith("speed=")) push(issues, "warn", `[${t}] in frame name "${s.name}": speed takes a positive number, like [speed=0.8]`);
+      else push(issues, "warn", `unknown tag [${t}] in frame name "${s.name}"`);
+    }
 
     for (const it of s.items) {
       // inside the frame?
@@ -76,14 +79,14 @@ export function check(data) {
     }
     // duplicate labels are fine (clones), but worth knowing
     const counts = new Map(); for (const it of shapes) if (it.label) counts.set(it.key, (counts.get(it.key) || 0) + 1);
-    report.slides.push({ index: si + 1, name: s.name, title: s.title, mode: s.mode || "morph", appear: s.appear || "fade",
+    report.slides.push({ index: si + 1, name: s.name, title: s.title, mode: s.mode || "morph", appear: s.appear || "fade", speed: s.speed,
       items: s.items.length, boxes: leaves.length, issues });
   });
 
   for (let i = 1; i < scene.slides.length; i++) {
     const A = scene.slides[i - 1], B = scene.slides[i];
     const mode = B.mode || "morph";
-    const t = { from: i, to: i + 1, title: B.title, mode, appear: B.appear || "fade", morph: [], enter: [], exit: [], clone: [], reattach: [], notes: [] };
+    const t = { from: i, to: i + 1, title: B.title, mode, appear: B.appear || "fade", speed: B.speed, morph: [], enter: [], exit: [], clone: [], reattach: [], notes: [] };
     if (mode === "camera") {
       const d = Math.hypot(B.x - A.x, B.y - A.y);
       t.notes.push(`camera flies ${Math.round(d)}px across the canvas${d < A.w * 1.2 ? " — frames are close together, so the flight will be short; place this frame further away (at: [x, y]) for drama" : ""}`);
@@ -150,14 +153,15 @@ function changes(a, b, cam) {
 export function formatReport(r, { verbose = false } = {}) {
   const L = [];
   const icon = { error: "✗", warn: "!", info: "·" };
+  const speed = (x) => (x && x !== 1 ? `, ×${x}` : "");
   for (const s of r.slides) {
     const shown = s.issues.filter((i) => verbose || i.level !== "info");
-    L.push(`${String(s.index).padStart(2)}. ${s.title}  [${s.index === 1 ? "first slide" : s.mode + (s.mode === "morph" || s.mode === "zoom" ? " + " + s.appear : "")}]  ${s.boxes} boxes${shown.length ? "" : "  ✓"}`);
+    L.push(`${String(s.index).padStart(2)}. ${s.title}  [${s.index === 1 ? "first slide" : s.mode + (s.mode === "morph" || s.mode === "zoom" ? " + " + s.appear : "")}${speed(s.speed)}]  ${s.boxes} boxes${shown.length ? "" : "  ✓"}`);
     for (const i of shown) L.push(`      ${icon[i.level]} ${i.msg}`);
   }
   L.push("", "Transitions");
   for (const t of r.transitions) {
-    L.push(`  ${t.from} → ${t.to}  ${t.mode}${t.mode === "morph" || t.mode === "zoom" ? " + " + t.appear : ""}: ${t.title}`);
+    L.push(`  ${t.from} → ${t.to}  ${t.mode}${t.mode === "morph" || t.mode === "zoom" ? " + " + t.appear : ""}${speed(t.speed)}: ${t.title}`);
     const line = (label, xs) => { if (!xs.length) return; L.push(`      ${label} (${xs.length}): ${verbose || xs.length <= 6 ? xs.join("; ") : xs.slice(0, 6).join("; ") + `; … +${xs.length - 6}`}`); };
     for (const n of t.notes) L.push(`      → ${n}`);
     line("morphs", t.morph); line("re-attaches", t.reattach); line("clones", t.clone); line("enters", t.enter); line("exits", t.exit);

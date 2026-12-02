@@ -46,7 +46,8 @@ a label identical to keep the thing on screen, and give something a new label to
 | `fade` | cross-fade |
 | `cut` | no animation |
 | `fade` `draw` `pop` `rise` | how new shapes arrive (`fade` is the default) |
-| `slow`, `fast` | change the speed |
+| `slow`, `normal`, `fast` | change the speed |
+| `speed=0.8` | set the speed exactly: any positive number multiplies the transition's length |
 | `nostagger` | bring new shapes in all at once instead of left to right |
 | `drift` | a slow camera push-in and sway while the slide is on screen |
 

@@ -71,7 +71,8 @@ A box whose label matches a **region** on the next slide grows into it. That's t
 | `fade` | cross-fade | `rise` | drift up |
 | `cut` | instant | | |
 
-Also `slow`, `fast`, `nostagger`, and `drift` (a slow camera push-in while the slide is up).
+Also `slow`, `normal`, `fast` or `speed=0.8` (any multiplier of the transition's length), `nostagger`, and `drift`
+(a slow camera push-in while the slide is up).
 
 ## Write decks as code
 

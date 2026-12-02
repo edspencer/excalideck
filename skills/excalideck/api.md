@@ -27,7 +27,7 @@ Every drawing method returns a handle `{ el, id, x, y, w, h, cx, cy, right, bott
 |---|---|
 | `transition` | `morph` (default) · `zoom` · `camera` · `fade` · `cut`: how we arrive at this slide |
 | `appear` | `fade` (default) · `pop` · `draw` · `rise`: how new shapes arrive |
-| `speed` | `slow` · `fast` |
+| `speed` | `slow` (×1.6) · `normal` (×1) · `fast` (×0.6), or a number that multiplies the transition's length, e.g. `0.8`. Tag: `[slow]`, `[speed=0.8]` |
 | `stagger` | `false` to bring new shapes in all at once |
 | `at` | `[x, y]` canvas position. Default: a grid. Use a far-away position for `camera` |
 | `drift` | `true`: slow camera push-in/sway while the slide is up |
@@ -61,8 +61,10 @@ picture-only card), `title`, `subtitle`, `corner`, `background` (`"#2fa58a"`, or
 `outline`, `keepColor` (true), `drift` (true), `grey`, `textColor`. Text and outline colours default to suit the background.
 Methods, each adds one slide (and takes `transition`, `appear`, `speed`, `drift`, `name`, `at`):
 `board.overview()` · `board.focus(i)` (camera towards card i, 0-based; it colours in) · `board.zoom(i)` (card fills the
-screen) · `board.tour()` (overview → focus each → overview). Covered cards stay in colour; `mark: false` on any of these
-lights a card for that slide only (a preview).
+screen) · `board.tour()` (overview → focus each → overview; `zoom: true` to zoom each instead). Covered cards stay in
+colour; `mark: false` on any of these lights a card for that slide only (a preview). Moves between board slides
+default to `speed: "slow"`; `speed: "normal"` undoes that. `tour()` passes its options to every slide it adds, except
+`name` and `at`, which go to the first.
 
 ## `PALETTE`
 `blue green violet yellow orange red cyan teal pink gray`. Each is `[stroke, fill]`,

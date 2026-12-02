@@ -4,7 +4,19 @@ import { ADVANCE } from "./metrics.js";
 
 export const TRANSITIONS = ["morph", "zoom", "camera", "fade", "cut"];
 export const APPEARS = ["fade", "pop", "draw", "rise"];
-export const norm = (s) => String(s).toLowerCase().replace(/\s+/g, " ").trim();
+/** Speed words and the duration multiplier each one means. Any positive number also works: `[speed=0.8]`. */
+export const SPEED_WORDS = { slow: 1.6, normal: 1, fast: 0.6 };
+/** A `speed` option ("slow", "normal", "fast" or a positive number) → its frame-name tag, or null for normal speed. */
+export function speedTag(speed) {
+  if (speed == null) return null;
+  if (typeof speed === "number") {
+    if (!(speed > 0 && Number.isFinite(speed))) throw new Error(`speed must be a positive number, not ${speed}`);
+    return speed === 1 ? null : `speed=${speed}`;
+  }
+  if (!Object.hasOwn(SPEED_WORDS, speed)) throw new Error(`unknown speed "${speed}" (use ${Object.keys(SPEED_WORDS).join(", ")} or a number such as 0.8)`);
+  return speed === "normal" ? null : speed;
+}
+export const norm =(s) => String(s).toLowerCase().replace(/\s+/g, " ").trim();
 
 /** Width in px of one line of text, from measured advance widths (no canvas needed). */
 export function textWidth(line, fontSize, fontFamily = 5) {
@@ -22,8 +34,8 @@ export function parseFrameName(name = "", idx = 0) {
   for (const t of tags) {
     if (TRANSITIONS.includes(t) && !mode) mode = t;
     else if (APPEARS.includes(t)) appear = t;
-    else if (t === "slow") speed = 1.6;
-    else if (t === "fast") speed = 0.6;
+    else if (Object.hasOwn(SPEED_WORDS, t)) speed = SPEED_WORDS[t];
+    else if (/^speed=(\d+\.?\d*|\.\d+)$/.test(t) && parseFloat(t.slice(6)) > 0) speed = parseFloat(t.slice(6));
     else if (t === "nostagger") stagger = false;
     else if (t === "drift") drift = true;
     else unknown.push(t);

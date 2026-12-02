@@ -41,7 +41,7 @@ Each call on `board` adds one slide:
 | `board.overview()` | the whole board. Cards you've covered so far are in colour |
 | `board.focus(i)` | the camera moves towards card `i` (counting from 0), which turns to colour |
 | `board.zoom(i)` | card `i` fills the screen: a section title, or a way into that section's slides |
-| `board.tour()` | `overview()`, `focus()` on every card, then `overview()` again |
+| `board.tour()` | `overview()`, `focus()` on every card, then `overview()` again. `zoom: true` uses `zoom()` instead of `focus()` |
 
 They're ordinary slides, so you can mix them with your own. A talk usually goes: the board, focus on the first card,
 zoom into it, that section's slides, back to the board, focus on the next card, and so on:
@@ -76,7 +76,11 @@ first slide builds in: the background, then the title, the subtitle and the card
 The defaults suit that: moves between board slides are `slow`, a board slide after one of your own slides arrives
 with `fade`, and every board slide has [`drift`](/transitions/#drift), a slow push-in and sway while it's on screen.
 Each call takes `transition`, `appear`, `speed`, `drift`, `name` and `at` to change them, like
-[`deck.frame()`](/reference/builder-api/#deckframetitle-options).
+[`deck.frame()`](/reference/builder-api/#deckframetitle-options). `speed: "normal"` gives a board move the usual
+speed, and a number such as `speed: 0.8` sets it exactly.
+
+`tour()` passes those options to every slide it adds, so `board.tour({ speed: "fast", drift: false })` makes the
+whole tour quick and still. `name` and `at` go to the first slide only.
 
 `excalideck check` reports the camera move once rather than listing every shape that moved:
 

@@ -85,7 +85,7 @@ Renaming a box ("Orders" → "Order Service") makes it fade out and a new one fa
 | `pop` | scale up with overshoot. Good for adding a few new components |
 | `rise` | drift up. Good for title slides |
 
-Options: `speed: "slow" | "fast"`, `stagger: false`, `drift: true` (slow camera sway while on screen),
+Options: `speed: "slow" | "normal" | "fast"` or a number (`0.8` = a little quicker), `stagger: false`, `drift: true` (slow camera sway while on screen),
 `view: [x, y, w, h]` (camera inside the slide).
 
 ## Recipes
