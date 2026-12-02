@@ -25,7 +25,7 @@ Run scripts with `excalideck build talk.mjs`, which resolves the `excalideck` im
 | `width`, `height` | `1600`, `900` | the frame size |
 | `columns` | `4` | frames per row when they're placed on the canvas automatically |
 | `seed` | `1` | changes the hand-drawn wobble. The output is the same every time for a given seed |
-| `font` | `"excalifont"` | `excalifont`, `virgil`, `helvetica` or `mono` |
+| `font` | `"excalifont"` | `excalifont`, `virgil`, `helvetica`, `mono` or `lilita` (Lilita One, a heavy display face). `text()` and `box()` also take `font`, for one piece of text |
 | `roughness` | `1` | `0` clean, `1` sketchy, `2` very sketchy |
 | `background` | `"#ffffff"` | |
 
