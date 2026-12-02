@@ -193,7 +193,7 @@ export function zoomAnchor(pairs) {
 export function describe(it) {
   if (!it) return "?";
   if (it.label) return `${it.type} "${it.label.text.replace(/\n/g, " ")}"`;
-  if (it.key?.startsWith("K:")) return `${it.type} "${it.key.slice(2)}"`;
+  if (it.key?.startsWith("K:") && !it.label) return `${it.type} "${it.key.slice(2)}"`;
   if (it.text) return `text "${it.text.text.replace(/\n/g, " ").slice(0, 40)}"`;
   if (it.pts && it.type !== "freedraw") return `${it.type} ${pretty(it.startKey)} → ${pretty(it.endKey)}`;
   return `${it.type} at ${Math.round(it.x)},${Math.round(it.y)}`;

@@ -122,3 +122,20 @@ test("board cards turn to colour once covered and stay that way", () => {
   const r = check(d.toJSON());
   assert.equal(r.errors + r.warnings, 0);
 });
+
+test("board cards can be a picture, words or both, and boards can sit on the deck's own background", () => {
+  const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  const d = new Deck();
+  const board = d.board({ background: "none", title: "Agenda", topics: [{ name: "Picture only", image: png }, { title: "Both", image: png }, "Words only"] });
+  board.overview(); board.focus(0);
+  const data = d.toJSON(), s = loadScene(data);
+  assert.ok(!s.slides[0].items.some((i) => i.key === "K:background"), "no background");
+  assert.equal(s.slides[0].items.find((i) => i.text?.text === "Agenda").stroke, "#1e1e1e", "dark text on a white deck");
+  assert.equal(s.slides[1].title, "Picture only");
+  const card = (sl, n) => s.slides[sl].items.find((i) => i.key === `K:board card ${n}`);
+  assert.ok(card(0, 1) && !card(0, 1).label, "picture-only card has no label");
+  assert.equal(match(s.slides[0], s.slides[1]).find((p) => p.a === card(0, 1)).b, card(1, 1), "and still morphs");
+  assert.equal(card(0, 2).round, false, "clean cards are square");
+  assert.throws(() => d.board({ topics: [{ color: "red" }] }), /title, an image, or both/);
+  assert.equal(check(data).errors, 0);
+});
