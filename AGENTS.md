@@ -12,7 +12,8 @@ lib/            the builder library (Deck / Frame)
 cli/            the `excalideck` command: main.mjs (parsing + dispatch), serve, server, media, doctor, paths
 skills/         the Claude Code skill (SKILL.md + api.md), the main way people use this
 examples/       snapline/build.mjs → snapline.excalidraw (the demo, a template, and `serve`'s fallback);
-                board/build.mjs → board.excalidraw (the topic-board demo)
+                board/build.mjs → board.excalidraw (the topic-board demo);
+                snapline-board/build.mjs (Snapline as a five-section talk with a board)
 website/        the docs site, excalideck.edspencer.net (Astro + Starlight, its own package; website/README.md)
 brand/          the mark, favicons and social cards, all made by brand/generate.mjs (brand/README.md)
 ```

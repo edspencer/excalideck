@@ -58,6 +58,13 @@ board.focus(1);
 
 [examples/board/build.mjs](https://github.com/edspencer/excalideck/blob/main/examples/board/build.mjs) is the demo,
 written this way.
+[examples/snapline-board/build.mjs](https://github.com/edspencer/excalideck/blob/main/examples/snapline-board/build.mjs)
+is a whole talk: the Snapline architecture demo in five sections, opening with a preview of every card
+(`board.tour({ mark: false })`) and coming back to the board before each section.
+[Watch it in the player](/player/?file=../examples/snapline-board/snapline-board.excalidraw).
+
+`mark: false` on `focus()`, `zoom()` or `tour()` shows a card in colour only while the camera is on it, without
+counting it as covered. That's for a preview at the start of a talk.
 
 ## What happens between the slides
 

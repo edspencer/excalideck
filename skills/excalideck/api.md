@@ -59,7 +59,8 @@ Options: `topics` (≤ 9; string or `{ title, color, image }`), `title`, `subtit
 `grid` (80), `keepColor` (true), `drift` (true), `grey`, `textColor`.
 Methods, each adds one slide (and takes `transition`, `appear`, `speed`, `drift`, `name`, `at`):
 `board.overview()` · `board.focus(i)` (camera towards card i, 0-based; it colours in) · `board.zoom(i)` (card fills the
-screen) · `board.tour()` (overview → focus each → overview). Covered cards stay in colour.
+screen) · `board.tour()` (overview → focus each → overview). Covered cards stay in colour; `mark: false` on any of these
+lights a card for that slide only (a preview).
 
 ## `PALETTE`
 `blue green violet yellow orange red cyan teal pink gray`. Each is `[stroke, fill]`,

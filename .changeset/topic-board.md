@@ -8,3 +8,7 @@ you can use anywhere: a `view` frame option (a camera inside one slide), a `drif
 push-in while a slide is up; D toggles it), `f.background()` with an optional grid, `f.image()` with greyscale
 `saturation`, and `key` and `order` options for matching shapes by name and choosing when they arrive. The player
 now clips each slide to its frame, as Excalidraw does, and brings a full-slide background in before everything else.
+
+`mark: false` on a board's `focus()`, `zoom()` or `tour()` previews a card without marking it covered. A new example,
+`examples/snapline-board`, tells the Snapline demo as a five-section talk that comes back to the board between
+sections.
