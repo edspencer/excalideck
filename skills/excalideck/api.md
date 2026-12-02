@@ -18,7 +18,7 @@ Every drawing method returns a handle `{ el, id, x, y, w, h, cx, cy, right, bott
 | `width`, `height` | 1600, 900 | frame size |
 | `columns` | 4 | frames per row when auto-placing on the canvas |
 | `seed` | 1 | changes the hand-drawn wobble; output is deterministic for a given seed |
-| `font` | `"excalifont"` | `excalifont` · `virgil` · `helvetica` · `mono` |
+| `font` | `"excalifont"` | `excalifont` · `virgil` · `helvetica` · `mono` · `lilita` (heavy display). `text()`/`box()` take `font` too |
 | `roughness` | 1 | 0 clean · 1 sketchy · 2 very sketchy |
 | `background` | `"#ffffff"` | |
 
@@ -58,7 +58,7 @@ The frame is named `NN title [tags]`, which is what the player reads.
 Options: `topics` (≤ 9; string or `{ title, image, color, name }`: words, picture, or both; `name` labels the slide for a
 picture-only card), `title`, `subtitle`, `corner`, `background` (`"#2fa58a"`, or `"none"` to sit on the deck's white),
 `grid` (80; 0 off), `cards` (`"clean"` square photo cards, default when any topic has an image; `"sketch"` hand-drawn),
-`outline`, `keepColor` (true), `drift` (true), `grey`, `textColor`. Text and outline colours default to suit the background.
+`outline`, `font` (title + card labels, e.g. `"lilita"` for a bold look), `keepColor` (true), `drift` (true), `grey`, `textColor`. Text and outline colours default to suit the background.
 Methods, each adds one slide (and takes `transition`, `appear`, `speed`, `drift`, `name`, `at`):
 `board.overview()` · `board.focus(i)` (camera towards card i, 0-based; it colours in) · `board.zoom(i)` (card fills the
 screen) · `board.tour()` (overview → focus each → overview; `zoom: true` to zoom each instead). Covered cards stay in

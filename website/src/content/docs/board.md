@@ -101,6 +101,7 @@ whole tour quick and still. `name` and `at` go to the first slide only.
 | `grid` | `80` | grid cell size in px; `0` for none. Off when there's no background |
 | `cards` | `"clean"` if any topic has a picture, else `"sketch"` | `"clean"`: square corners and straight edges, which suit photos. `"sketch"`: rounded and hand-drawn |
 | `outline` | white on a dark board, near-black on a light one | the colour of the card outlines |
+| `font` | the deck's | the font for the title and the card labels: `"lilita"` (Lilita One, a heavy display face) gives a bold, magazine look. The subtitle and corner text keep the deck's font |
 | `keepColor` | `true` | `false` turns covered cards grey again when you move on |
 | `drift` | `true` | |
 | `grey` | `"#5c676b"` | the colour of cards not yet covered |

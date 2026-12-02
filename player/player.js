@@ -721,7 +721,7 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
   const params = new URLSearchParams(location.search);
   const STATIC = params.has("static"); // ?static&frame=N → no animation, no HUD (used by `excalideck render`)
   async function useData(data, name, keepPlace) {
-    await Promise.all(["Excalifont", "Virgil"].map((f) => document.fonts.load(`20px ${f}`).catch(() => {})));
+    await Promise.all(["Excalifont", "Virgil", '"Lilita One"'].map((f) => document.fonts.load(`20px ${f}`).catch(() => {})));
     measureCache.clear(); drawableCache.clear();
     const keep = keepPlace && scene ? idx : null;
     scene = parseScene(data, { image: (id, f) => { if (!f) return null; const im = new Image(); im.onload = () => requestDraw(); im.src = f.dataURL; return im; } });
