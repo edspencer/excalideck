@@ -702,6 +702,7 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
       hudOn = !hudOn; stored("excalideck.hud", hudOn ? "on" : "off");
       toast(`slide counter ${hudOn ? "on" : "off"}`); hud(true);
     }
+    else if ((k === "\\" || k === "/") && window.parent !== window) parent.postMessage({ excalideck: "key", key: k }, location.origin); // the library's keys
     else if (k === "d" || k === "D") { driftOn = !driftOn; toast(`drift ${driftOn ? "on (slides tagged [drift])" : "off"}`); requestDraw(); }
     else return;
     e.preventDefault();
@@ -751,11 +752,12 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
   resize();
   const src = params.get("file") || "../examples/snapline/snapline.excalidraw";
   let lastText = "";
+  const title = (() => { const last = src.split("/").pop(); try { return decodeURIComponent(last); } catch { return last; } })();
   const fetchDeck = () => fetch(src, { cache: "no-store" }).then((r) => { if (!r.ok) throw new Error(r.status); return r.text(); });
-  fetchDeck().then((t) => { lastText = t; return useData(JSON.parse(t), src.split("/").pop()); })
+  fetchDeck().then((t) => { lastText = t; return useData(JSON.parse(t), title); })
     .catch(() => { $("#drop").hidden = false; readyResolve(0); });
   if (params.has("watch")) setInterval(async () => { // live reload: keep your place when the file changes
-    try { const t = await fetchDeck(); if (t !== lastText) { lastText = t; await useData(JSON.parse(t), src.split("/").pop(), true); toast("reloaded"); } } catch {}
+    try { const t = await fetchDeck(); if (t !== lastText) { lastText = t; await useData(JSON.parse(t), title, true); toast("reloaded"); } } catch {}
   }, 1000);
   if (STATIC) document.body.classList.add("static");
 

@@ -4,12 +4,14 @@
 
 ```
 player/         the presenter: index.html + player.js (ES module, canvas + rough.js), fonts, vendor
+library/        the deck library page (`excalideck library`): a picker beside the player, in an iframe
 src/scene.js    shared by player and CLI: load .excalidraw → slides, element keys, match() between slides
 src/check.js    layout lint + transition report (pure Node)
 src/metrics.js  measured glyph widths for the bundled fonts, so Node can size text without a canvas
 src/contract/   files copied from cli-contract (see below) — don't edit them except to re-copy
 lib/            the builder library (Deck / Frame)
-cli/            the `excalideck` command: main.mjs (parsing + dispatch), serve, server, media, doctor, paths
+cli/            the `excalideck` command: main.mjs (parsing + dispatch), serve, server, library (config.json), media,
+                doctor, paths
 skills/         the Claude Code skill (SKILL.md + api.md), the main way people use this
 examples/       snapline/build.mjs → snapline.excalidraw (the demo, a template, and `serve`'s fallback);
                 board/build.mjs → board.excalidraw (the topic-board demo);

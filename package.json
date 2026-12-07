@@ -18,6 +18,7 @@
     "lib",
     "src",
     "player",
+    "library",
     "skills",
     "examples",
     ".claude-plugin",

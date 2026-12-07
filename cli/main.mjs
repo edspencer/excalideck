@@ -12,12 +12,15 @@ import { runBusyCommand } from "../src/contract/busy-client.js";
 import { DOCTOR_HELP, DOCTOR_USAGE, parseDoctorArgs, runDoctor } from "./doctor.mjs";
 import { runRecord, runRender } from "./media.mjs";
 import { openBrowser, serveDeck } from "./serve.mjs";
+import { addEntry, configFile, listLibrary, readConfig, removeEntry, writeConfig } from "./library.mjs";
 import { DEFAULT_PORT, EXAMPLE_DECK, home, NAME, ROOT, VERSION } from "./paths.mjs";
 
 /** The command names, which win over a deck file of the same name (SPEC §1): that file is given as ./check. */
-const COMMANDS = ["serve", "new", "build", "dev", "check", "render", "record", "busy", "doctor", "help"];
+const COMMANDS = ["serve", "library", "add", "remove", "decks", "new", "build", "dev", "check", "render", "record", "busy", "doctor", "help"];
 
 const USAGE = `Usage: excalideck [serve] [deck.excalidraw] [--port <n>] [-o] [-q]
+       excalideck library [folder…] [--port <n>] [-o] [-q]
+       excalideck add <folder|deck> [--name <name>] · remove <name|path> · decks [--json]
        excalideck new <name> · build <talk.mjs> · dev <talk.mjs|deck.excalidraw>
        excalideck check <deck.excalidraw> [--json] [--verbose]
        excalideck render <deck.excalidraw> [--out <dir>] [--frame <n>] [--scale <n>]
@@ -35,6 +38,11 @@ Usage: excalideck [serve] [deck.excalidraw] [options]
                     is \`excalideck serve deck.excalidraw\`. With no deck, the one .excalidraw file here; with
                     none here, the bundled example. The page reloads when the file changes. A deck named like a
                     command (check, render, …) is given as ./check.
+  library           every deck in your library, with a picker down the right. The library is the folders and
+                    decks in ~/.excalideck/config.json; \`library <folder>…\` shows those folders instead.
+  add <path>        put a folder (every .excalidraw under it) or one deck in the library. --name to name it.
+  remove <name>     take a folder or deck out of the library (the files stay where they are).
+  decks [--json]    list the library.
   new <name>        start a talk: writes <name>.mjs, a script that builds <name>.excalidraw.
   build <talk.mjs>  run the script, then check what it wrote. Re-run it after every edit.
   dev <talk.mjs>    build, check and serve, then do it again on every save.
@@ -60,6 +68,38 @@ It listens on 127.0.0.1 only, and reads the deck from disk: nothing is uploaded 
 
 const SERVE_USAGE = `Usage: excalideck [serve] [deck.excalidraw] [--port <n>] [-o|--open] [-q|--quiet]
 `;
+const LIBRARY_USAGE = `Usage: excalideck library [folder…] [--port <n>] [-o|--open] [-q|--quiet]
+`;
+const ADD_USAGE = `Usage: excalideck add <folder|deck.excalidraw> [--name <name>]
+`;
+const REMOVE_USAGE = `Usage: excalideck remove <name|path>
+`;
+const DECKS_USAGE = `Usage: excalideck decks [--json]
+`;
+
+const LIBRARY_HELP = `excalideck library: every deck you have, in one place.
+
+${LIBRARY_USAGE}
+It serves a page listing every deck in your library down the right, like Localidraw's canvas picker. Click one
+to present it on the left: the same player, keys and live reload as \`excalideck serve\`. Its link,
+/library/?deck=<id>, opens it again; Present ↗ opens it on its own, full window. \\ shows or hides the list and
+/ finds a deck.
+
+The library is ~/.excalideck/config.json, which \`add\` and \`remove\` edit and which you can edit by hand:
+
+  {
+    "folders": [{ "path": "/Users/you/code/diagrams", "name": "diagrams" }],
+    "decks":   [{ "path": "/Users/you/talks/intro.excalidraw", "name": "intro" }]
+  }
+
+A folder brings in every .excalidraw file under it (not dot-folders or node_modules); a deck is one file. Changes
+show up in a running library within a few seconds. Folders named on the command line replace the config for that run.
+
+  --port <n>        the port to serve on (default ${DEFAULT_PORT})
+  -o, --open        open it in your browser, once it answers
+  -q, --quiet       print only the first line, \`excalideck <version>: <url>\`
+`;
+
 const NEW_USAGE = `Usage: excalideck new <name>
 `;
 const BUILD_USAGE = `Usage: excalideck build <talk.mjs>
@@ -99,6 +139,10 @@ slide has an error, so it can gate a build.
 /** Which flags each command takes. A flag on a command that can't act on it is a usage error (SPEC §1). */
 const FLAGS = {
   serve: { port: "number", open: "bool", quiet: "bool" },
+  library: { port: "number", open: "bool", quiet: "bool" },
+  add: { name: "string" },
+  remove: {},
+  decks: { json: "bool" },
   dev: { port: "number", open: "bool", quiet: "bool" },
   check: { json: "bool", verbose: "bool" },
   render: { out: "string", frame: "number", scale: "number" },
@@ -257,6 +301,75 @@ async function cmdServe(args) {
   });
 }
 
+async function cmdLibrary(args) {
+  const parsed = parseFlags(args, "library");
+  if (parsed === "help") { out.say(LIBRARY_HELP.trimEnd()); return EXIT.OK; }
+  let library, label;
+  if (parsed.positionals.length) {
+    // Folders on the command line: a library of just those, for this run. The config isn't read or written.
+    const folders = parsed.positionals.map((f) => {
+      const dir = resolve(f);
+      if (!existsSync(dir) || !statSync(dir).isDirectory()) throw new UsageError(`no such folder: ${f}`);
+      return { path: dir };
+    });
+    library = { config: { folders, decks: [] } };
+    label = parsed.positionals.join(", ");
+  } else {
+    const file = configFile();
+    readConfig(file); // a broken config is an error now, not a blank page later
+    library = { configFile: file };
+    label = existsSync(file) ? file : `${file} (not there yet: \`excalideck add <folder>\` starts it)`;
+  }
+  return serveDeck({
+    library, label, port: parsed.values.port ?? DEFAULT_PORT, open: parsed.values.open === true,
+    quiet: parsed.values.quiet === true, out,
+  });
+}
+
+function cmdAdd(args) {
+  const parsed = parseFlags(args, "add");
+  if (parsed === "help") { out.say(ADD_USAGE.trimEnd()); return EXIT.OK; }
+  const given = only(parsed.positionals, "folder or deck", "add");
+  if (given === undefined) throw new UsageError("add needs a folder or a deck: excalideck add ~/code/diagrams");
+  const file = configFile();
+  const config = readConfig(file);
+  let entry;
+  try { entry = addEntry(config, given, parsed.values.name); } catch (err) { throw new UsageError(err.message); }
+  writeConfig(config, file);
+  const count = entry.kind === "folder" ? listLibrary(config, file).groups.find((g) => g.name === entry.name)?.decks.length ?? 0 : 1;
+  out.say(`added ${entry.kind} ${entry.name}: ${entry.path}${entry.kind === "folder" ? ` (${count} deck${count === 1 ? "" : "s"})` : ""}`);
+  return EXIT.OK;
+}
+
+function cmdRemove(args) {
+  const parsed = parseFlags(args, "remove");
+  if (parsed === "help") { out.say(REMOVE_USAGE.trimEnd()); return EXIT.OK; }
+  const given = only(parsed.positionals, "name or path", "remove");
+  if (given === undefined) throw new UsageError("remove needs a name or a path (see: excalideck decks)");
+  const file = configFile();
+  const config = readConfig(file);
+  const gone = removeEntry(config, given);
+  if (!gone) throw new UsageError(`${given} isn't in the library (see: excalideck decks)`);
+  writeConfig(config, file);
+  out.say(`removed ${gone.kind} ${gone.name}: ${gone.path} (the files are untouched)`);
+  return EXIT.OK;
+}
+
+function cmdDecks(args) {
+  const parsed = parseFlags(args, "decks");
+  if (parsed === "help") { out.say(DECKS_USAGE.trimEnd()); return EXIT.OK; }
+  if (parsed.positionals.length) throw new UsageError(`\`decks\` takes no argument (got ${parsed.positionals[0]})`);
+  const file = configFile();
+  const lib = listLibrary(readConfig(file), file);
+  if (parsed.values.json === true) { createOutput({ tool: NAME, json: true }).result(lib); return EXIT.OK; }
+  if (!lib.groups.length) { out.say(`The library is empty. \`excalideck add <folder>\` adds one (it's kept in ${file}).`); return EXIT.OK; }
+  for (const g of lib.groups) {
+    out.say(`${g.name}  ${g.kind === "decks" ? "(decks listed on their own)" : g.path}${g.missing ? "  — missing" : ""}`);
+    for (const d of g.decks) out.say(`  ${d.id}${d.missing ? "  — missing" : ""}`);
+  }
+  return EXIT.OK;
+}
+
 async function cmdDev(args) {
   const parsed = parseFlags(args, "dev");
   if (parsed === "help") { out.say(DEV_USAGE.trimEnd()); return EXIT.OK; }
@@ -324,7 +437,7 @@ function cmdDoctor(args) {
 
 // ── dispatch ──────────────────────────────────────────────────────────────────
 
-const USAGES = { serve: SERVE_USAGE, new: NEW_USAGE, build: BUILD_USAGE, dev: DEV_USAGE, check: CHECK_USAGE,
+const USAGES = { serve: SERVE_USAGE, library: LIBRARY_USAGE, add: ADD_USAGE, remove: REMOVE_USAGE, decks: DECKS_USAGE, new: NEW_USAGE, build: BUILD_USAGE, dev: DEV_USAGE, check: CHECK_USAGE,
   render: RENDER_USAGE, record: RECORD_USAGE, busy: BUSY_USAGE, doctor: DOCTOR_USAGE };
 
 async function main(argv) {
@@ -335,6 +448,10 @@ async function main(argv) {
   const args = command === "serve" && first !== "serve" ? argv : argv.slice(1);
   usage = USAGES[command] ?? USAGE;
   switch (command) {
+    case "library": return cmdLibrary(args);
+    case "add": return cmdAdd(args);
+    case "remove": return cmdRemove(args);
+    case "decks": return cmdDecks(args);
     case "new": return cmdNew(args);
     case "build": return cmdBuild(args);
     case "dev": return cmdDev(args);

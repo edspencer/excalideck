@@ -1,4 +1,4 @@
-// `excalideck serve`: present a deck, until Ctrl-C. It follows the CLI contract (SPEC §3, §4, §8): the first
+// `excalideck serve`: present a deck, until Ctrl-C (and `excalideck library`, which presents any deck in the library). It follows the CLI contract (SPEC §3, §4, §8): the first
 // stdout line is `excalideck <version>: <url>`, ~/.excalideck/runtime.json says where it is, and it stops cleanly
 // on SIGTERM.
 import { execFile } from "node:child_process";
@@ -20,7 +20,7 @@ export function openBrowser(url) {
  * @param {object} o  deckFile, port, open, quiet, out, note (an extra stderr line, e.g. from `dev`)
  */
 export async function serveDeck(o) {
-  const { server } = createServer({ root: ROOT, version: VERSION, deckFile: o.deckFile, watch: true });
+  const { server } = createServer({ root: ROOT, version: VERSION, deckFile: o.deckFile, library: o.library, watch: true });
   let listening;
   try {
     listening = await listen(server, o.port);
@@ -43,10 +43,10 @@ export async function serveDeck(o) {
   // The banner is the first line on stdout (SPEC §3). --quiet prints that line alone.
   process.stdout.write(`${NAME} ${VERSION}: ${base}\n`);
   if (!o.quiet) {
-    const rel = relative(process.cwd(), o.deckFile);
+    const rel = o.deckFile && relative(process.cwd(), o.deckFile);
     const where = o.label ?? (rel && !rel.startsWith("..") ? rel : o.deckFile);
     process.stdout.write([
-      `  presenting ${where}`,
+      o.library ? `  library of ${where}` : `  presenting ${where}`,
       `  listening on ${HOST}:${port} (this machine only)`,
       "  → next · ← back · O overview · R replay · T/A other transitions · F full screen · ? keys",
       "",
