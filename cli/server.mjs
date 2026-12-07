@@ -4,6 +4,7 @@
 import http from "node:http";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, extname, join, resolve } from "node:path";
+import { listLibrary, readConfig, resolveDeckId } from "./library.mjs";
 
 const MIME = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8",
@@ -20,6 +21,8 @@ export const HOST = "127.0.0.1";
  * @param {string} o.version   printed by /api/health and /api/busy
  * @param {string} [o.deckFile] the deck to serve at /deck.excalidraw
  * @param {string} [o.outDir]  a folder to expose at /out/ (the render contact sheet)
+ * @param {object} [o.library] library mode instead of one deck: { configFile } or { config } (a fixed one, for
+ *   folders named on the command line). / is the picker, /api/decks the list and /deck/<id> each deck.
  */
 export function createServer(o) {
   const deckDir = o.deckFile ? dirname(resolve(o.deckFile)) : undefined;
@@ -35,6 +38,22 @@ export function createServer(o) {
     // SPEC §8. Both must answer without auth; /api/busy must be cheap and must not walk the disk.
     if (p === "/api/health") return json(200, { ok: true, version: o.version });
     if (p === "/api/busy") return json(200, { busy: false, version: o.version, counts: {} });
+
+    if (o.library) {
+      // The config is read on every request, so an edit to it shows up on the next refresh. Nothing is cached.
+      let config;
+      try { config = o.library.config ?? readConfig(o.library.configFile); }
+      catch (err) { if (p === "/api/decks") return json(500, { error: err.message }); config = { folders: [], decks: [] }; }
+      if (p === "/") { res.writeHead(302, { location: "/library/" }); return res.end(); }
+      if (p === "/api/decks") return json(200, { ...listLibrary(config, o.library.configFile ?? null), version: o.version });
+      // Read-only for now. Editing in the library later is a PUT here, on the same id.
+      if (p.startsWith("/deck/")) {
+        if (req.method !== "GET" && req.method !== "HEAD") return send(405, "text/plain", "method not allowed");
+        const file = resolveDeckId(config, p.slice("/deck/".length));
+        if (!file) return send(404, "text/plain", "not in the library");
+        return send(200, MIME[".excalidraw"], readFileSync(file));
+      }
+    }
 
     if (p === "/") { res.writeHead(302, { location: `/player/?file=/deck.excalidraw${o.watch ? "&watch" : ""}` }); return res.end(); }
 

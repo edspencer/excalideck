@@ -117,6 +117,7 @@ npm install -g excalideck   # or: npx excalideck, or use the plugin, which puts 
 | `excalideck dev talk.mjs` | rebuild and check on save, and serve with live reload |
 | `excalideck check deck.excalidraw` | layout problems per slide + what each transition will do (`--json`, `--verbose`) |
 | `excalideck serve deck.excalidraw` | present it at `http://127.0.0.1:5190` (reloads on change; `-o` opens a browser) |
+| `excalideck library` | every deck in `~/.excalideck/config.json` on one page, with a picker; `excalideck add <folder>` fills it |
 | `excalideck render deck.excalidraw` | PNG per slide + `sheet.png` with all of them * |
 | `excalideck record deck.excalidraw` | a `.webm` of the deck playing through * |
 | `excalideck doctor` | can it run here? One line per check, a fix under each failure (`--json`) |
