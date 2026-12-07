@@ -1,5 +1,13 @@
 # excalideck
 
+## 0.6.0
+
+### Minor Changes
+
+- [#13](https://github.com/edspencer/excalideck/pull/13) [`4746cee`](https://github.com/edspencer/excalideck/commit/4746cee1247fd957ba4a579eb1d1b6412011da4e) Thanks [@edspencer](https://github.com/edspencer)! - A deck library. `excalideck library` serves one page listing every deck you have, with a picker down the right like
+  Localidraw's, and presents whichever you pick. The decks come from `~/.excalideck/config.json`: folders (every
+  `.excalidraw` file under them) and single decks, which `excalideck add`, `remove` and `decks` manage.
+
 ## 0.5.0
 
 ### Minor Changes
