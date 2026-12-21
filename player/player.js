@@ -431,13 +431,16 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
   // rough.js draws a shape from its size and its seed, so a box redrawn at a slightly different size on every frame
   // gets slightly different wobbles every frame: the outline shimmers. When a shape is only moving and scaling (every
   // shape in a camera move, a zoom, a pop), draw it once at a reference size and let the canvas scale the drawing,
-  // so its wobble stays put and just grows, like zooming into a photo. Labels likewise keep one layout.
+  // so its wobble stays put and just grows, like zooming into a photo. Labels likewise keep one layout: slide B's.
+  // That is only right when A's text is laid out the same way. If a label moves from centred to top left (say), the
+  // first frames of the morph, still exactly A's size, would draw it at B's place in A's box, then jump back.
+  const sameLayout = (A, B) => A.align === B.align && A.valign === B.valign && A.fam === B.fam && A.lh === B.lh;
   function scaledFrom(p, ev) {
     let ref;
     if (p.kind === "morph") {
       if (p.a.type !== p.b.type || p.eq) return null;
       const A = p.a.label || p.a.text, B = p.b.label || p.b.text;
-      if (!!A !== !!B || (A && A.text !== B.text)) return null;
+      if (!!A !== !!B || (A && (A.text !== B.text || !sameLayout(A, B)))) return null;
       ref = p.sa;
     } else if (p.kind === "exit") ref = p.sa;
     else if (p.kind === "enter") ref = p.sb;
