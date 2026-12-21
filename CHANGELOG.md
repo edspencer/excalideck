@@ -1,5 +1,13 @@
 # excalideck
 
+## 0.6.1
+
+### Patch Changes
+
+- [#15](https://github.com/edspencer/excalideck/pull/15) [`b643552`](https://github.com/edspencer/excalideck/commit/b6435521165affac81f510dadc81f72779baa945) Thanks [@edspencer](https://github.com/edspencer)! - A label that changes its alignment as its shape morphs, like a box's centred label becoming a region's top-left one
+  in a drill-down, now moves smoothly from the start. Before, it showed at its new place for the first moments of the
+  transition, jumped back to its old place, then moved.
+
 ## 0.6.0
 
 ### Minor Changes
