@@ -79,9 +79,39 @@ export function loadScene(data, opts = {}) {
       it.startKey = s; it.endKey = t;
       it.key = s || t ? `A:${s || "?"}>${t || "?"}` : null;
     }
-    return { ...fr, id: fr.el.id, x: fx, y: fy, w: fr.el.width, h: fr.el.height, view: fr.el.customData?.excalideck?.view || null, items };
+    const cd = fr.el.customData?.excalideck || {};
+    const okDepth = Number.isInteger(cd.depth) && cd.depth >= 0, okSeries = typeof cd.series === "string" && cd.series !== "";
+    const bad = { ...(cd.depth != null && !okDepth ? { depth: cd.depth } : {}), ...(cd.series != null && !okSeries ? { series: cd.series } : {}) };
+    return { ...fr, id: fr.el.id, x: fx, y: fy, w: fr.el.width, h: fr.el.height, view: cd.view || null,
+      depth: okDepth ? cd.depth : 0, series: okSeries ? cd.series : null, ...(Object.keys(bad).length ? { badMeta: bad } : {}), items };
   });
   return { slides, bg: data.appState?.viewBackgroundColor || "#ffffff" };
+}
+
+/**
+ * The deck's outline, from each frame's `customData.excalideck` { depth, series }. Nothing is inferred.
+ * - `depth` (0 if left out) indents a slide: its parent is the nearest slide above it with a smaller depth.
+ * - `series` links a run of consecutive slides with the same id into one node, such as the steps that build one
+ *   picture. The node takes its first slide's depth; its slides are `steps`.
+ * Returns { roots, nodes, split }: nodes in deck order, each { depth, level, series, steps: [slide index], kids },
+ * where `level` is how deep it actually sits in the tree; `split` lists the series ids that appear in two runs.
+ */
+export function outline(slides) {
+  const nodes = [], runs = new Map();
+  slides.forEach((s, i) => {
+    const last = nodes.at(-1);
+    if (s.series && last?.series === s.series) { last.steps.push(i); return; }
+    nodes.push({ depth: s.depth || 0, level: 0, series: s.series || null, steps: [i], kids: [] });
+    if (s.series) runs.set(s.series, (runs.get(s.series) || 0) + 1);
+  });
+  const roots = [], stack = [];
+  for (const n of nodes) {
+    while (stack.length && stack.at(-1).depth >= n.depth) stack.pop();
+    n.level = stack.length;
+    (stack.at(-1)?.kids ?? roots).push(n);
+    stack.push(n);
+  }
+  return { roots, nodes, split: [...runs].filter(([, c]) => c > 1).map(([id]) => id) };
 }
 
 function makeItem(e, fx, fy, label, z, files, opts) {

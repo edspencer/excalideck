@@ -80,10 +80,11 @@ const DECKS_USAGE = `Usage: excalideck decks [--json]
 const LIBRARY_HELP = `excalideck library: every deck you have, in one place.
 
 ${LIBRARY_USAGE}
-It serves a page listing every deck in your library down the right, like Localidraw's canvas picker. Click one
-to present it on the left: the same player, keys and live reload as \`excalideck serve\`. Its link,
-/library/?deck=<id>, opens it again; Present ↗ opens it on its own, full window. \\ shows or hides the list and
-/ finds a deck.
+It serves a page with the deck on the left, in the same player, keys and live reload as \`excalideck serve\`, and
+its overview down the right: the slides as a tree (from each frame's customData.excalideck depth and series), in
+four views that ⌥1–⌥4 switch between. Click a slide to go there. Click the deck's name for the deck chooser, every
+deck in your library, like Localidraw's canvas picker. A deck's link, /library/?deck=<id>, opens it again; ▶
+presents it on its own, full window. \\ shows or hides the sidebar and / finds a deck.
 
 The library is ~/.excalideck/config.json, which \`add\` and \`remove\` edit and which you can edit by hand:
 

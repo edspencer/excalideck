@@ -1,6 +1,6 @@
 // Lint an excalideck file: layout problems on each slide, and what each transition will do.
 // Pure Node — no browser needed. Used by `excalideck check`.
-import { loadScene, match, zoomAnchor, describe, textWidth } from "./scene.js";
+import { loadScene, match, zoomAnchor, describe, textWidth, outline } from "./scene.js";
 
 const isShape = (it) => ["rectangle", "ellipse", "diamond"].includes(it.type);
 const rect = (it) => ({ x: it.x, y: it.y, w: it.w, h: it.h });
@@ -27,6 +27,7 @@ export function check(data) {
   const report = { slides: [], transitions: [], errors: 0, warnings: 0 };
   const push = (list, level, msg) => { list.push({ level, msg }); if (level === "error") report.errors++; if (level === "warn") report.warnings++; };
 
+  const { split } = outline(scene.slides);
   scene.slides.forEach((s, si) => {
     const issues = [];
     const shapes = s.items.filter(isShape);
@@ -38,6 +39,12 @@ export function check(data) {
     for (const t of s.unknownTags) {
       if (t.startsWith("speed=")) push(issues, "warn", `[${t}] in frame name "${s.name}": speed takes a positive number, like [speed=0.8]`);
       else push(issues, "warn", `unknown tag [${t}] in frame name "${s.name}"`);
+    }
+
+    if (s.badMeta && "depth" in s.badMeta) push(issues, "warn", `customData.excalideck.depth is ${JSON.stringify(s.badMeta.depth)} on "${s.name}": use a whole number, 0 or more`);
+    if (s.badMeta && "series" in s.badMeta) push(issues, "warn", `customData.excalideck.series is ${JSON.stringify(s.badMeta.series)} on "${s.name}": use a non-empty string`);
+    for (const id of split) if (s.series === id && scene.slides[si - 1]?.series !== id && scene.slides.findIndex((x) => x.series === id) !== si) {
+      push(issues, "warn", `series "${id}" starts again here: a series is one run of consecutive slides, so this is a second one`);
     }
 
     for (const it of s.items) {

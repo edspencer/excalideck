@@ -33,6 +33,8 @@ wrong on each slide, and what each transition will do.
 | warning | a shape sticks out of the frame |
 | warning | text under 16px, which is hard to read on a projector |
 | warning | a tag in a frame's name that excalideck doesn't know |
+| warning | a `series` id that starts again after other slides, which makes it two series |
+| warning | a `depth` that isn't a whole number from 0 up, or a `series` that isn't a non-empty string |
 | warning | a `zoom` with nothing that changes size much, so it will behave like `morph` |
 
 `--verbose` adds notes too, such as a box with more than four words in it.

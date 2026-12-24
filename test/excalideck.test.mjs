@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { Deck } from "../lib/excalideck.mjs";
-import { loadScene, match, parseFrameName, textWidth } from "../src/scene.js";
+import { loadScene, match, outline, parseFrameName, textWidth } from "../src/scene.js";
 import { check, formatReport } from "../src/check.js";
 
 test("frame names carry order and transition tags", () => {
@@ -192,4 +192,40 @@ test("board cards can be a picture, words or both, and boards can sit on the dec
   assert.equal(card(0, 2).round, false, "clean cards are square");
   assert.throws(() => d.board({ topics: [{ color: "red" }] }), /title, an image, or both/);
   assert.equal(check(data).errors, 0);
+});
+
+test("depth and series in customData make the deck's outline; nothing is inferred from names", () => {
+  const d = new Deck();
+  d.frame("Agenda");
+  d.frame("Section A", { depth: 1 });
+  for (const n of [1, 2, 3]) d.frame(`Build ${n}`, { depth: 2, series: "build" });
+  d.frame("Aside", { depth: 2 });
+  d.frame("Agenda");
+  d.frame("Section B", { depth: 1 });
+  d.frame("Deep", { depth: 3 }); // two levels below its parent: still its child, one level in
+  const json = d.toJSON();
+  assert.deepEqual(json.elements.filter((e) => e.type === "frame").map((f) => f.customData?.excalideck ?? null),
+    [null, { depth: 1 }, { depth: 2, series: "build" }, { depth: 2, series: "build" }, { depth: 2, series: "build" }, { depth: 2 }, null, { depth: 1 }, { depth: 3 }]);
+  const { slides } = loadScene(json), o = outline(slides);
+  const shape = (ns) => ns.map((n) => [slides[n.steps[0]].title, n.level, n.series, n.steps.length, shape(n.kids)]);
+  assert.deepEqual(shape(o.roots), [
+    ["Agenda", 0, null, 1, [["Section A", 1, null, 1, [["Build 1", 2, "build", 3, []], ["Aside", 2, null, 1, []]]]]],
+    ["Agenda", 0, null, 1, [["Section B", 1, null, 1, [["Deep", 2, null, 1, []]]]]],
+  ]);
+  assert.deepEqual(o.split, []);
+  // The same titles in a deck without metadata are a flat list: no guessing.
+  assert.deepEqual(outline(loadScene({ elements: json.elements.map(({ customData, ...e }) => e) }).slides).roots.map((n) => n.level), Array(9).fill(0));
+  for (const bad of [-1, 1.5, "1"]) assert.throws(() => new Deck().frame("x", { depth: bad }), /depth/);
+  for (const bad of ["", 3]) assert.throws(() => new Deck().frame("x", { series: bad }), /series/);
+});
+
+test("check warns about a series that starts again, and about metadata it can't use", () => {
+  const frame = (id, x, excalideck) => ({ id, type: "frame", x, y: 0, width: 800, height: 450, name: `0${x / 1000 + 1} ${id}`, customData: { excalideck } });
+  const r = check({ elements: [frame("A", 0, { series: "s" }), frame("B", 1000, { series: "s" }), frame("C", 2000, {}),
+    frame("D", 3000, { series: "s" }), frame("E", 4000, { depth: -1, series: "" })] });
+  const msgs = r.slides.map((s) => s.issues.map((i) => i.msg));
+  assert.deepEqual(msgs.slice(0, 3), [[], [], []]);
+  assert.match(msgs[3][0], /series "s" starts again here/);
+  assert.match(msgs[4][0], /depth is -1/); assert.match(msgs[4][1], /series is ""/);
+  assert.equal(r.warnings, 3);
 });

@@ -58,6 +58,11 @@ board.focus(1);
 
 [examples/board/build.mjs](https://github.com/edspencer/excalideck/blob/main/examples/board/build.mjs) is the demo,
 written this way.
+
+Board slides take `depth` and `series` like any other, for the [library's overview](/library/#the-overview).
+[examples/snapline-board/build.mjs](https://github.com/edspencer/excalideck/blob/main/examples/snapline-board/build.mjs)
+makes the opening tour one series (`board.tour({ series: "opener" })`), puts each card's `zoom()` at depth 1 and the
+section's slides at depth 2.
 [examples/snapline-board/build.mjs](https://github.com/edspencer/excalideck/blob/main/examples/snapline-board/build.mjs)
 is a whole talk: the Snapline architecture demo in five sections, opening with a preview of every card
 (`board.tour({ mark: false })`) and coming back to the board before each section.

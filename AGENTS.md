@@ -4,7 +4,8 @@
 
 ```
 player/         the presenter: index.html + player.js (ES module, canvas + rough.js), fonts, vendor
-library/        the deck library page (`excalideck library`): a picker beside the player, in an iframe
+library/        the deck library page (`excalideck library`): the player in an iframe, with the deck's overview (and a
+                deck chooser below it) in a sidebar. The two talk by postMessage: deck, slide, thumb, go
 src/scene.js    shared by player and CLI: load .excalidraw → slides, element keys, match() between slides
 src/check.js    layout lint + transition report (pure Node)
 src/metrics.js  measured glyph widths for the bundled fonts, so Node can size text without a canvas

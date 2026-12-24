@@ -9,6 +9,10 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { addEntry, listLibrary, readConfig, removeEntry, resolveDeckId, scan } from "../cli/library.mjs";
 import { createServer, listen } from "../cli/server.mjs";
+import { playwright } from "../cli/media.mjs";
+import { Deck } from "../lib/excalideck.mjs";
+
+const pw = await playwright({ error() {}, warn() {}, info() {} });
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const BIN = join(ROOT, "bin/excalideck");
@@ -118,4 +122,46 @@ test("the library server lists decks, serves them by id, and nothing else", asyn
     assert.match((await (await get("/api/decks")).json()).error, /isn't valid JSON/);
     assert.equal((await get("/api/health")).status, 200);
   } finally { await l.close(); rmSync(dir, { recursive: true, force: true }); rmSync(home, { recursive: true, force: true }); }
+});
+
+
+test("the sidebar's overview shows the deck as a tree with thumbnails, and clicking a slide goes there", { skip: !pw && "needs Playwright" }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "excalideck-ov-"));
+  const d = new Deck();
+  d.frame("Agenda").box("Agenda", { x: 600, y: 400, w: 400, h: 100 });
+  d.frame("Part one", { depth: 1 }).box("One", { x: 600, y: 400, w: 400, h: 100 });
+  for (const n of [1, 2, 3]) d.frame(`Build ${n}`, { depth: 2, series: "build" }).box(`Step ${n}`, { x: 200 + n * 300, y: 400, w: 250, h: 100 });
+  d.frame("Wrap up").box("Done", { x: 600, y: 400, w: 400, h: 100 });
+  d.save(join(dir, "talk.excalidraw"));
+  const { server } = createServer({ root: ROOT, version: "0.0.0", library: { config: { folders: [{ path: dir, name: "talks" }], decks: [] } } });
+  const l = await listen(server, 0);
+  const browser = await pw.chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1200, height: 700 } });
+    await page.goto(`${l.base}/library/?deck=${encodeURIComponent("talks/talk.excalidraw")}`);
+    await page.waitForFunction(() => document.querySelectorAll("#tree .row").length > 0);
+    const rows = () => page.$$eval("#tree .row", (rs) => rs.map((r) => r.querySelector(".t").textContent));
+    // On slide 1: the agenda is open, Part one and the series are shut.
+    assert.deepEqual(await rows(), ["Agenda", "Part one", "Wrap up"]);
+    assert.equal(await page.textContent("#stats"), "6 slides · 2 sections · 1 series");
+    await page.click("#tree .row:has-text('Part one') .caret");
+    assert.deepEqual(await rows(), ["Agenda", "Part one", "Build 1", "Wrap up"]);
+    await page.click("#tree .row:has-text('Build 1') .caret");
+    assert.deepEqual(await rows(), ["Agenda", "Part one", "Build 1", "Build 2", "Build 3", "Wrap up"]);
+    // Clicking a slide tells the player to go there, and the player's answer moves the highlight.
+    await page.click("#tree .row:has-text('Build 3')");
+    const player = page.frame({ url: /\/player\// });
+    await page.waitForFunction(() => document.querySelector("#tree .row.on .t")?.textContent === "Build 3");
+    assert.equal(await player.evaluate(() => window.__deck.idx), 4);
+    // The other views draw from thumbnails the player makes; the chooser is a page below the overview.
+    await page.click("#views [data-view=map]");
+    await page.waitForFunction(() => [...document.querySelectorAll("#tree .cell img")].every((i) => i.src.startsWith("data:image/")) && document.querySelectorAll("#tree .cell").length === 6);
+    assert.equal(await page.evaluate(() => localStorage.getItem("excalideck.library.view")), "map");
+    assert.deepEqual(await page.$$eval("#tree .sec .h b", (bs) => bs.map((b) => b.textContent)), ["Agenda", "Wrap up"]);
+    await page.click("#deck");
+    assert.equal(await page.isVisible("#find"), true);
+    assert.equal(await page.isVisible("#tree"), false);
+    await page.click("#back");
+    assert.equal(await page.isVisible("#tree"), true);
+  } finally { await browser.close(); await l.close(); rmSync(dir, { recursive: true, force: true }); }
 });

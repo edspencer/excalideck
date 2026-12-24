@@ -32,6 +32,8 @@ Every drawing method returns a handle `{ el, id, x, y, w, h, cx, cy, right, bott
 | `at` | `[x, y]` canvas position. Default: a grid. Use a far-away position for `camera` |
 | `drift` | `true`: slow camera push-in/sway while the slide is up |
 | `view` | `[x, y, w, h]`: show only that part, scaled to fill the frame (kept 16:9, inside the frame). Same shapes + different view on the next slide = a camera move |
+| `depth` | indent in the library's overview (0 agenda, 1 section divider, 2 its slides…). Parent = nearest slide above with a smaller depth. Declared, never inferred |
+| `series` | id linking consecutive slides that build one picture into a single node in the overview. One run per id |
 
 The frame is named `NN title [tags]`, which is what the player reads.
 
@@ -59,7 +61,7 @@ Options: `topics` (≤ 9; string or `{ title, image, color, name }`: words, pict
 picture-only card), `title`, `subtitle`, `corner`, `background` (`"#2fa58a"`, or `"none"` to sit on the deck's white),
 `grid` (80; 0 off), `cards` (`"clean"` square photo cards, default when any topic has an image; `"sketch"` hand-drawn),
 `outline`, `font` (title + card labels, e.g. `"lilita"` for a bold look), `keepColor` (true), `drift` (true), `grey`, `textColor`. Text and outline colours default to suit the background.
-Methods, each adds one slide (and takes `transition`, `appear`, `speed`, `drift`, `name`, `at`):
+Methods, each adds one slide (and takes `transition`, `appear`, `speed`, `drift`, `depth`, `series`, `name`, `at`):
 `board.overview()` · `board.focus(i)` (camera towards card i, 0-based; it colours in) · `board.zoom(i)` (card fills the
 screen) · `board.tour()` (overview → focus each → overview; `zoom: true` to zoom each instead). Covered cards stay in
 colour; `mark: false` on any of these lights a card for that slide only (a preview). Moves between board slides
