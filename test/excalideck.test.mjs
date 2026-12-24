@@ -229,3 +229,28 @@ test("check warns about a series that starts again, and about metadata it can't 
   assert.match(msgs[4][0], /depth is -1/); assert.match(msgs[4][1], /series is ""/);
   assert.equal(r.warnings, 3);
 });
+
+test("delay is saved by the builder, 0 included, and read into the scene", () => {
+  const d = new Deck();
+  const f = d.frame("Bullets");
+  const a = f.box("First", { x: 100, y: 100, delay: 0 }), b = f.box("Second", { x: 400, y: 100, delay: 500 });
+  f.text("Note", { x: 100, y: 300, delay: 1500, order: 2 });
+  f.text("Plain", { x: 400, y: 300 });
+  f.arrow(a, b, { delay: 250 });
+  const els = d.toJSON().elements, cd = (pred) => els.find(pred).customData?.excalideck;
+  assert.deepEqual(cd((e) => e.type === "rectangle" && e.x === f.x + 100), { delay: 0 });
+  assert.deepEqual(cd((e) => e.text === "Note"), { order: 2, delay: 1500 });
+  assert.equal(cd((e) => e.text === "Plain"), undefined);
+  assert.deepEqual(cd((e) => e.type === "arrow"), { delay: 250 });
+  const items = loadScene(d.toJSON()).slides[0].items;
+  assert.deepEqual(items.map((i) => i.delay), [0, 500, 1500, undefined, 250]);
+  for (const bad of ["500", -200, NaN, Infinity]) assert.throws(() => new Deck().frame("x").text("t", { delay: bad }), /delay/);
+  assert.throws(() => new Deck().frame("x").arrow(a, b, { delay: -1 }), /delay/);
+  // by hand in Excalidraw: a bad delay is ignored, and check says so
+  for (const delay of ["500", -200]) {
+    const data = { elements: [{ id: "t", type: "text", x: 0, y: 0, width: 50, height: 25, text: "x", customData: { excalideck: { delay } } }] };
+    assert.equal(loadScene(data).slides[0].items[0].delay, undefined);
+    const r = check(data);
+    assert.equal(r.warnings, 1); assert.match(r.slides[0].issues[0].msg, new RegExp(`delay is ${JSON.stringify(delay)}, so it's ignored`));
+  }
+});

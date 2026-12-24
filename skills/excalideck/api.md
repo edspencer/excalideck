@@ -45,7 +45,7 @@ The frame is named `NN title [tags]`, which is what the player reads.
 | `f.text(text, { x, y, size=20, color, align="left"\|"center"\|"right", opacity })` | for `center`, `x` is the centre |
 | `f.box(label, o)` | labelled shape. `x, y` (top-left) or `cx, cy` (centre); `w, h` (auto-fit if omitted); `color` (palette key, default `blue`); `shape` `rectangle`\|`ellipse`\|`diamond`; `size` (font px, 20); `dashed`; `opacity` 0–100; `strokeWidth`; `stroke`/`fill` (hex overrides); `textColor`; `round: false` (square corners); `roughness` |
 | `f.region(label, o)` | dashed grouping box, label top-left. `x, y, w, h` or `around: [handles]` + `pad` (40) + `top` (50); `color`; `size` (24); `opacity`; `solid`; `fill`. Placed behind the shapes it contains |
-| `f.arrow(from, to, o?)` | bound at both ends. `label`; `labelSize` (18); `dashed`; `color` (hex); `strokeWidth`; `opacity`; `via: [[x, y], …]` bend points (sharp; `curved: true` to smooth); `both` (two heads); `none` (no head) |
+| `f.arrow(from, to, o?)` | bound at both ends. `label`; `labelSize` (18); `dashed`; `color` (hex); `strokeWidth`; `opacity`; `via: [[x, y], …]` bend points (sharp; `curved: true` to smooth); `both` (two heads); `none` (no head); `delay` |
 | `f.badge(n, { x, y, color })` | 46px numbered circle for step numbers |
 | `f.row(labels, { x, y, gap=60, ...boxOptions })` | boxes left→right; returns handles |
 | `f.column(labels, { x, y, gap=40, ...boxOptions })` | boxes top→bottom; returns handles |
@@ -53,8 +53,11 @@ The frame is named `NN title [tags]`, which is what the player reads.
 | `f.background(color, { grid, gridColor })` | fills the slide behind everything; `grid` cell px. Key `"background"`, so it morphs |
 | `f.image(src, { x, y, w, h, key, saturation, opacity })` | embeds a png/jpg/gif/webp/svg (path, file URL or data: URL). `saturation: 0` = greyscale. Give a `key` to morph it |
 
-`text()`, `box()`, `image()` also take `key` (match across slides by this name instead of the label) and `order`
-(arrive before (<0) or after (>0) the left-to-right order).
+`text()`, `box()`, `image()` also take `key` (match across slides by this name instead of the label), `order`
+(arrive before (<0) or after (>0) the left-to-right order) and `delay` (ms after the slide's entrances begin, scaled
+by its speed, in place of the automatic stagger: e.g. bullets at `0, 500, 1000`, next group at `2000, 2500`).
+`arrow()` takes `delay` too, but never arrives before both of its shapes. In a `zoom`, a delayed shape waits for the
+camera to stop, then appears in place.
 
 ## `deck.board(options)` — topic-card agenda
 Options: `topics` (≤ 9; string or `{ title, image, color, name }`: words, picture, or both; `name` labels the slide for a

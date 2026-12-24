@@ -84,6 +84,62 @@ async function inPlayer(deck, initScript, fn) {
   }
 }
 
+// When (ms after going to slide 2) each piece of text is first drawn, and where it is then and at the end
+async function arrivals(deck) {
+  return inPlayer(deck, () => {
+    const fillText = CanvasRenderingContext2D.prototype.fillText;
+    window.__seen = {};
+    CanvasRenderingContext2D.prototype.fillText = function (t, x, y) {
+      const m = this.getTransform(), at = [m.a * x + m.c * y + m.e, m.b * x + m.d * y + m.f];
+      if (window.__t0 != null) (window.__seen[t] ??= { t: window.__now() - window.__t0, at }).end = at;
+      return fillText.apply(this, arguments);
+    };
+  }, async (page) => {
+    const tick = () => page.evaluate(() => { window.__tick(1000 / 60); return window.__deck.busy; });
+    while (await tick());
+    await page.evaluate(() => { window.__t0 = window.__now(); window.__deck.go(1); });
+    while (await tick());
+    return page.evaluate(() => window.__seen);
+  });
+}
+
+const near = (got, want, what) => assert.ok(Math.abs(got - want) <= 20, `${what}: arrives at ${got.toFixed(0)}ms, not ${want}ms`);
+
+test("a delay sets when a shape arrives, counted from the first entrance and scaled by speed", { skip: !pw && "needs Playwright" }, async () => {
+  for (const [tags, sp] of [[{}, 1], [{ speed: "slow" }, 1.6], [{ stagger: false }, 1], [{ transition: "fade" }, 1]]) {
+    const d = new Deck();
+    d.frame("Before").box("Anchor", { x: 100, y: 400 });
+    const f = d.frame("After", tags), anchor = f.box("Anchor", { x: 100, y: 400 });
+    f.text("one", { x: 600, y: 100, delay: 0 });
+    f.text("two", { x: 600, y: 160, delay: 500 });
+    f.text("three", { x: 600, y: 220, delay: 1500 });
+    f.text("auto", { x: 900, y: 100 });
+    const target = f.box("Target", { x: 400, y: 400, delay: 2000 });
+    f.arrow(anchor, target, { label: "link", delay: 0 });
+    const s = await arrivals(d), what = JSON.stringify(tags), t0 = s.one.t;
+    near(s.two.t - t0, 500 * sp, `${what} two`);
+    near(s.three.t - t0, 1500 * sp, `${what} three`);
+    near(s.Target.t - t0, 2000 * sp, `${what} Target`);
+    assert.ok(s.auto.t < s.two.t, `${what}: a shape without a delay keeps the automatic timing`);
+    assert.ok(s.link.t >= s.Target.t, `${what}: an arrow never arrives before the shapes it joins, whatever its delay`);
+  }
+});
+
+test("in a zoom, a delayed shape waits for the camera to stop and appears in place", { skip: !pw && "needs Playwright" }, async () => {
+  const d = new Deck();
+  d.frame("Box").box("Storage box", { x: 600, y: 300, w: 200, h: 80 });
+  const f = d.frame("Inside", { transition: "zoom" });
+  f.region("Storage box", { x: 100, y: 60, w: 1700, h: 900 });
+  const rides = f.box("rides", { x: 300, y: 300 }), waits = f.box("waits", { x: 900, y: 300, delay: 0 });
+  f.arrow(rides, waits, { label: "joins" });
+  const s = await arrivals(d);
+  assert.ok(s.rides.t < 1000, "a shape without a delay flies in with the camera");
+  near(s.waits.t, 150 + 1000, "the delayed shape");
+  assert.deepEqual(s.waits.at, s.waits.end, "it appears where it ends up");
+  assert.ok(s.joins.t > s.waits.t, "an arrow to it waits for it");
+  assert.deepEqual(s.joins.at, s.joins.end, "and appears in place too");
+});
+
 test("solid fills follow rough.js's fill rule: ellipses fill, a closed line that crosses itself keeps its hole", { skip: !pw && "needs Playwright" }, async () => {
   const d = new Deck();
   const f = d.frame("Fills");
