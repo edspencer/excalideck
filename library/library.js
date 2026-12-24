@@ -1,10 +1,16 @@
-// The library page: every deck in ~/.excalideck/config.json down the right, the chosen one playing in the player on
-// the left. The URL is /library/?deck=<id>, so a deck in the library has a link of its own.
+// The library page: the chosen deck playing in the player on the left, and down the right a sidebar with two pages.
+// The top one is the deck's overview, its slides as a tree in one of four views. The deck chooser, every deck in
+// ~/.excalideck/config.json, is a page below it: click the deck's name to get there. The URL is
+// /library/?deck=<id>, so a deck in the library has a link of its own.
 //
 // The player is an iframe on /player/?file=/deck/<id>&watch, the same page `excalideck serve` shows, so presenting from
-// here is presenting. Editing, when it comes, swaps that iframe for an editor on the same id; nothing else here changes.
+// here is presenting. It tells this page which slides the deck has and which one is showing, draws the thumbnails,
+// and goes to a slide when asked (all by postMessage). Editing, when it comes, swaps that iframe for an editor on the
+// same id, and the overview stays beside it.
+import { outline } from "../src/scene.js";
+
 const $ = (s) => document.querySelector(s);
-const stage = $("#stage"), list = $("#list"), find = $("#find");
+const stage = $("#stage"), list = $("#list"), find = $("#find"), tree = $("#tree");
 let groups = [], current = new URLSearchParams(location.search).get("deck");
 
 const enc = (id) => id.split("/").map(encodeURIComponent).join("/");
@@ -12,19 +18,31 @@ const playerUrl = (id) => `/player/?file=${encodeURIComponent(`/deck/${enc(id)}`
 const HOME = /^\/(Users|home)\/[^/]+(?=\/|$)/;
 const tilde = (p) => (p ? p.replace(HOME, "~") : p);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const stored = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch { return null; } };
 
 // ── the sidebar ───────────────────────────────────────────────────────────────
 
 const CLOSED = "excalideck.library.closed";
 function setOpen(open) {
   document.body.classList.toggle("closed", !open);
-  try { localStorage.setItem(CLOSED, open ? "" : "1"); } catch { /* private mode */ }
+  stored(CLOSED, open ? "" : "1");
   focusPlayer();
 }
-try { if (localStorage.getItem(CLOSED)) document.body.classList.add("closed"); } catch { /* private mode */ }
-$("#close").onclick = () => setOpen(false);
+if (stored(CLOSED)) document.body.classList.add("closed");
+for (const b of document.querySelectorAll(".close")) b.onclick = () => setOpen(false);
 $("#open").onclick = () => setOpen(true);
 $("#present").onclick = () => current && open(playerUrl(current), "_blank");
+
+/** Shows the deck chooser (a page below the overview) or goes back up to the overview. */
+function picking(on) {
+  if (!current) on = true; // nothing chosen yet: the chooser is all there is
+  document.body.classList.toggle("picking", on);
+  $("#back").hidden = !current; $("#decks-title").hidden = !!current;
+  if (on) { render(); list.querySelector("a.deck.on")?.scrollIntoView({ block: "nearest" }); }
+  else { find.value = ""; focusPlayer(); }
+}
+$("#deck").onclick = () => picking(true);
+$("#back").onclick = () => picking(false);
 
 function render() {
   const q = find.value.trim().toLowerCase();
@@ -54,7 +72,150 @@ list.addEventListener("click", (e) => {
 find.addEventListener("input", render);
 find.addEventListener("keydown", (e) => {
   if (e.key === "Enter") { const first = list.querySelector("a.deck"); if (first) show(first.dataset.id, true); }
-  if (e.key === "Escape") { find.value = ""; render(); find.blur(); focusPlayer(); }
+  if (e.key === "Escape") { if (find.value) { find.value = ""; render(); } else picking(false); find.blur(); focusPlayer(); }
+});
+
+// ── the overview ──────────────────────────────────────────────────────────────
+// What the player said about the deck: its slides (title, depth, series), which one is showing, and thumbnails.
+let deck = null;
+const VIEWS = [
+  ["outline", "Outline", `<path d="M2 3.5h9M5 8h9M5 12.5h9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>`],
+  ["filmstrip", "Filmstrip", `<g fill="none" stroke="currentColor" stroke-width="1.4"><rect x="3" y="1.5" width="10" height="5.5" rx="1"/><rect x="3" y="9" width="10" height="5.5" rx="1"/></g>`],
+  ["strips", "Rows and strips", `<g fill="none" stroke="currentColor" stroke-width="1.3"><rect x="1.5" y="2.5" width="5" height="3.5" rx=".8"/><rect x="1.5" y="10" width="3.2" height="3" rx=".6"/><rect x="6.4" y="10" width="3.2" height="3" rx=".6"/><rect x="11.3" y="10" width="3.2" height="3" rx=".6"/></g><path d="M8.5 4.25h6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>`],
+  ["map", "Section map", `<g fill="none" stroke="currentColor" stroke-width="1.3"><rect x="1.5" y="1.5" width="5.5" height="5.5" rx="1"/><rect x="9" y="1.5" width="5.5" height="5.5" rx="1"/><rect x="1.5" y="9" width="5.5" height="5.5" rx="1"/><rect x="9" y="9" width="5.5" height="5.5" rx="1"/></g>`],
+];
+const VIEW = "excalideck.library.view";
+let view = VIEWS.some(([v]) => v === stored(VIEW)) ? stored(VIEW) : "outline";
+function setView(v) {
+  view = v; stored(VIEW, v);
+  $("#views").innerHTML = VIEWS.map(([k, name, svg], n) =>
+    `<button data-view="${k}" class="${k === v ? "on" : ""}" title="${name} (⌥${n + 1})"><svg viewBox="0 0 16 16">${svg}</svg></button>`).join("");
+  paint(true);
+}
+$("#views").addEventListener("click", (e) => { const b = e.target.closest("[data-view]"); if (b) setView(b.dataset.view); });
+
+// Which nodes are open. Left alone, a top-level node with children is open, and so is any node holding the slide on
+// screen; a click on its caret overrides that until the deck changes.
+let opened = new Map();
+const keyOf = (n) => `${n.steps[0]}:${deck.slides[n.steps[0]].title}`;
+const holds = (n, i) => n.steps.includes(i) || n.kids.some((k) => holds(k, i));
+const isOpen = (n) => opened.get(keyOf(n)) ?? (holds(n, deck.idx) || (n.level === 0 && !n.series && n.kids.length > 0));
+const size = (n) => n.steps.length + n.kids.reduce((a, k) => a + size(k), 0);
+
+const caret = (n, open) => (n.kids.length || n.series)
+  ? `<span class="caret${open ? " open" : ""}" data-toggle="${esc(keyOf(n))}"><svg viewBox="0 0 10 10"><path d="M3.5 2 L7 5 L3.5 8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>`
+  : `<span class="caret"></span>`;
+const STACK = `<svg class="stk" viewBox="0 0 14 14"><rect x="1.5" y="4.5" width="8" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M4.5 2.5h6a1.5 1.5 0 0 1 1.5 1.5v6" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>`;
+const BLANK = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
+const img = (i, cls = "") => `<img class="th${cls}" data-th="${i}" src="${deck.thumbs[i] || BLANK}" alt="">`;
+const num = (i) => deck.slides[i].name.match(/^\s*(\d+(?:\.\d+)?)/)?.[1] ?? String(i + 1);
+const title = (i) => esc(deck.slides[i].title);
+const on = (i) => (i === deck.idx ? " on" : "");
+const tip = (i) => `title="${esc(`${i + 1}. ${deck.slides[i].title}`)}"`;
+
+function outlineView(nodes, out = []) {
+  for (const n of nodes) {
+    const i = n.steps[0], open = isOpen(n), pad = 4 + n.level * 16;
+    const tail = n.series ? `${STACK}<span class="scnt">${n.steps.length}</span>` : n.kids.length && !open ? `<span class="cnt">${size(n) - 1}</span>` : "";
+    out.push(`<div class="row l${n.level}${n.series && !open && n.steps.includes(deck.idx) ? " on" : on(i)}" style="padding-left:${pad}px" data-i="${i}" ${tip(i)}>${caret(n, open)}<span class="t">${title(i)}</span>${tail}<span class="n">${num(i)}</span></div>`);
+    if (n.series && open && n.steps.length > 1) {
+      out.push(`<div class="rail" style="--rl:${pad + 7}px">`);
+      for (const s of n.steps.slice(1)) out.push(`<div class="row${on(s)}" style="padding-left:${pad + 20}px" data-i="${s}" ${tip(s)}><span class="t">${title(s)}</span><span class="n">${num(s)}</span></div>`);
+      out.push(`</div>`);
+    }
+    if (open) outlineView(n.kids, out);
+  }
+  return out.join("");
+}
+
+function filmstripView(nodes, out = []) {
+  for (const n of nodes) {
+    const i = n.steps[0], open = isOpen(n), ind = `margin-left:${n.level * 16}px`;
+    if (n.series && open) { // the steps behind a rail; the first one carries the caret and the series' title
+      out.push(`<div class="srail" style="margin-left:${32 + n.level * 16}px">`);
+      n.steps.forEach((s, j) => out.push(`<div class="fs l${n.level}${on(s)}" data-i="${s}" ${tip(s)} style="margin-left:-${40 + n.level * 16}px"><div class="g">${s + 1}${j ? "" : caret(n, open)}</div><div class="b" style="${ind}"><div class="card">${img(s)}</div>${j ? "" : `<div class="cap">${title(s)} <span class="scnt">· ${n.steps.length}</span></div>`}</div></div>`));
+      out.push(`</div>`);
+    } else {
+      const stack = n.series ? " stack" : "", badge = n.series ? `<span class="badge">${STACK}${n.steps.length}</span>` : "";
+      const cap = n.level < 2 || n.series ? `<div class="cap">${title(i)}${n.kids.length && !open ? ` <span class="cnt">· ${size(n) - 1}</span>` : ""}</div>` : "";
+      out.push(`<div class="fs l${n.level}${n.series && n.steps.includes(deck.idx) ? " on" : on(i)}" data-i="${i}" ${tip(i)}><div class="g">${i + 1}${caret(n, open)}</div><div class="b" style="${ind}"><div class="card${stack}">${img(i)}${badge}</div>${cap}</div></div>`);
+    }
+    if (open) filmstripView(n.kids, out);
+  }
+  return out.join("");
+}
+
+function stripsView(nodes, out = []) {
+  for (const n of nodes) {
+    const i = n.steps[0], open = isOpen(n), pad = 2 + n.level * 14;
+    if (n.series) {
+      const last = n.steps.at(-1);
+      out.push(`<div class="ser l${n.level}" style="padding-left:${pad}px"><div class="h l${n.level}">${caret(n, open)}<span class="t" data-i="${i}">${title(i)}</span>${STACK}<span class="scnt">${n.steps.length}</span><span class="n">${num(i)}–${num(last)}</span></div>
+        <div class="strip" style="padding-left:20px">${n.steps.map((s) => `<span data-i="${s}" ${tip(s)}>${img(s, on(s))}</span>`).join("")}</div></div>`);
+    } else {
+      out.push(`<div class="tr l${n.level}${on(i)}" style="padding-left:${pad}px" data-i="${i}" ${tip(i)}>${caret(n, open)}${img(i)}<span class="t">${title(i)}</span>${n.kids.length && !open ? `<span class="cnt">${size(n) - 1}</span>` : ""}<span class="n">${num(i)}</span></div>`);
+    }
+    if (open) stripsView(n.kids, out);
+  }
+  return out.join("");
+}
+
+// One card per top-level node. A card is named after its first slide, unless that title repeats on another card
+// (an agenda you come back to before each section): then after its first child, and the repeat is drawn faded.
+function mapView(roots) {
+  const titles = roots.map((r) => deck.slides[r.steps[0]].title);
+  return roots.map((r, k) => {
+    const repeat = titles.indexOf(titles[k]) !== titles.lastIndexOf(titles[k]);
+    const name = repeat && r.kids.length && !r.series ? deck.slides[r.kids[0].steps[0]].title : titles[k];
+    const cells = [];
+    const walk = (n) => { n.steps.forEach((s, j) => cells.push({ s, series: !!n.series, first: j === 0, last: j === n.steps.length - 1, hub: n === r && repeat && !n.series })); n.kids.forEach(walk); };
+    walk(r);
+    const cur = cells.some((c) => c.s === deck.idx);
+    return `<div class="sec${cur ? " cur" : ""}"><div class="h"><b data-i="${r.steps[0]}">${esc(name)}</b><span class="cnt">${cells.length}</span></div><div class="grid">${cells.map((c) =>
+      `<div class="cell${on(c.s)}${c.hub ? " hub" : ""}" data-i="${c.s}" ${tip(c.s)}>${img(c.s)}${c.series ? `<span class="bar${c.first ? " s" : ""}${c.last ? " e" : ""}"></span>` : ""}</div>`).join("")}</div></div>`;
+  }).join("");
+}
+
+function paint(scroll) {
+  if (!deck) { tree.innerHTML = current ? `<div class="none">Loading…</div>` : ""; $("#stats").textContent = ""; return; }
+  const o = deck.outline, top = tree.scrollTop;
+  tree.innerHTML = !deck.slides.length ? `<div class="none">No slides</div>`
+    : { outline: () => outlineView(o.roots), filmstrip: () => filmstripView(o.roots), strips: () => stripsView(o.roots), map: () => mapView(o.roots) }[view]();
+  tree.scrollTop = top;
+  if (scroll) tree.querySelector(".on")?.scrollIntoView({ block: "nearest" });
+  const nested = o.nodes.some((n) => n.level > 0), series = o.nodes.filter((n) => n.series).length;
+  $("#stats").textContent = [`${deck.slides.length} slide${deck.slides.length === 1 ? "" : "s"}`,
+    nested && `${o.roots.length} section${o.roots.length === 1 ? "" : "s"}`, series && `${series} series`].filter(Boolean).join(" · ");
+}
+
+tree.addEventListener("click", (e) => {
+  const t = e.target.closest("[data-toggle]");
+  if (t) {
+    const n = deck.outline.nodes.find((x) => keyOf(x) === t.dataset.toggle);
+    opened.set(t.dataset.toggle, !isOpen(n));
+    paint(false);
+    return;
+  }
+  const el = e.target.closest("[data-i]");
+  if (el) { frame?.contentWindow.postMessage({ excalideck: "go", idx: +el.dataset.i }, location.origin); focusPlayer(); }
+});
+
+let gen = 0;
+addEventListener("message", (e) => {
+  if (e.origin !== location.origin || !frame || e.source !== frame.contentWindow) return;
+  const m = e.data || {};
+  if (m.excalideck === "key") key(m.key);
+  else if (m.excalideck === "deck") { // a deck loaded, or reloaded after a save: redraw the thumbnails too
+    const thumbs = deck?.slides.length === m.slides.length ? deck.thumbs : [];
+    if (deck?.id !== current) opened = new Map();
+    deck = { id: current, slides: m.slides, idx: m.idx, outline: outline(m.slides), thumbs };
+    paint(true);
+    frame.contentWindow.postMessage({ excalideck: "thumbs", width: 480, gen: ++gen }, location.origin);
+  } else if (m.excalideck === "slide" && deck) { deck.idx = m.idx; paint(true); }
+  else if (m.excalideck === "thumb" && deck && m.gen === gen) {
+    deck.thumbs[m.i] = m.url;
+    for (const im of tree.querySelectorAll(`img[data-th="${m.i}"]`)) im.src = m.url;
+  }
 });
 
 // ── the stage ─────────────────────────────────────────────────────────────────
@@ -63,17 +224,20 @@ let frame;
 function show(id, push) {
   current = id;
   if (push) history.pushState(null, "", `?deck=${encodeURIComponent(id)}`);
-  const deck = groups.flatMap((g) => g.decks).find((d) => d.id === id);
-  document.title = deck ? `${deck.name} · excalideck` : "excalideck library";
+  const d = groups.flatMap((g) => g.decks).find((x) => x.id === id);
+  document.title = d ? `${d.name} · excalideck` : "excalideck library";
+  $("#deck span").textContent = d?.name ?? id.split("/").pop().replace(/\.excalidraw$/, "");
   $("#present").disabled = !id;
   $("#empty").hidden = true;
+  deck = null; paint(false);
   frame?.remove();
   frame = document.createElement("iframe");
-  frame.title = deck?.name ?? id;
+  frame.title = d?.name ?? id;
   frame.allow = "fullscreen";
   frame.src = playerUrl(id);
   frame.onload = focusPlayer;
   stage.append(frame);
+  picking(false);
   render();
 }
 function focusPlayer() { if (frame && document.activeElement !== find) frame.contentWindow?.focus(); }
@@ -87,22 +251,29 @@ function emptyState(doc) {
       <pre>excalideck add ~/code/diagrams          # every .excalidraw under it
 excalideck add "~/talks/Intro.excalidraw"  # one deck</pre></div>`
     : `<div><h1>Pick a deck</h1><p>Choose one on the right, or press <code>/</code> to find one.</p></div>`;
+  picking(true);
   if (none) setOpen(true);
 }
 
 addEventListener("popstate", () => {
   const id = new URLSearchParams(location.search).get("deck");
-  if (id) show(id, false); else { current = null; frame?.remove(); frame = null; emptyState({ groups }); render(); }
+  if (id) show(id, false); else { current = null; frame?.remove(); frame = null; deck = null; emptyState({ groups }); render(); }
 });
 
-// Keys: \ shows or hides the decks, / finds one. The player forwards the same two keys when it has focus.
+// Keys: \ shows or hides the sidebar, / finds a deck, ⌥1–⌥4 switch the overview's view. The player forwards the
+// same keys when it has focus (Excalidraw's own number keys are its tools, hence the ⌥).
 function key(k) {
   if (k === "\\") { setOpen(document.body.classList.contains("closed")); return true; }
-  if (k === "/") { setOpen(true); find.focus(); find.select(); return true; }
+  if (k === "/") { setOpen(true); picking(true); find.focus(); find.select(); return true; }
+  const v = /^view([1-4])$/.exec(k);
+  if (v) { setOpen(true); setView(VIEWS[v[1] - 1][0]); return true; }
   return false;
 }
-addEventListener("keydown", (e) => { if (e.target !== find && !e.metaKey && !e.ctrlKey && key(e.key)) e.preventDefault(); });
-addEventListener("message", (e) => { if (e.origin === location.origin && e.data?.excalideck === "key") key(e.data.key); });
+addEventListener("keydown", (e) => {
+  if (e.target === find || e.metaKey || e.ctrlKey) return;
+  const k = e.altKey ? (/^Digit[1-4]$/.test(e.code) ? `view${e.code.slice(5)}` : "") : e.key;
+  if (key(k)) e.preventDefault();
+});
 
 // ── load ──────────────────────────────────────────────────────────────────────
 
@@ -120,9 +291,10 @@ async function load() {
   groups = doc.groups;
   const n = groups.reduce((s, g) => s + g.decks.length, 0);
   $("#foot").innerHTML = `${n} deck${n === 1 ? "" : "s"} · ${doc.config ? `<code>${esc(tilde(doc.config))}</code>` : "folders from the command line"}`;
-  render();
+  if (document.body.classList.contains("picking")) render();
   return doc;
 }
+setView(view);
 const first = await load();
 if (current) show(current, false); else emptyState(first);
 // The list follows the config and the folders: a new deck or folder shows up without a reload.

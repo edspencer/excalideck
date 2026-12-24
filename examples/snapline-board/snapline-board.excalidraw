@@ -775,7 +775,12 @@
    "updated": 1,
    "link": null,
    "locked": false,
-   "name": "01 How Snapline Works [rise drift]"
+   "name": "01 How Snapline Works [rise drift]",
+   "customData": {
+    "excalideck": {
+     "series": "opener"
+    }
+   }
   },
   {
    "id": "xm4pygls",
@@ -1516,7 +1521,8 @@
       166.67,
       993.18,
       558.66
-     ]
+     ],
+     "series": "opener"
     }
    }
   },
@@ -2259,7 +2265,8 @@
       166.67,
       993.18,
       558.66
-     ]
+     ],
+     "series": "opener"
     }
    }
   },
@@ -3002,7 +3009,8 @@
       166.67,
       993.18,
       558.66
-     ]
+     ],
+     "series": "opener"
     }
    }
   },
@@ -3745,7 +3753,8 @@
       341.34,
       993.18,
       558.66
-     ]
+     ],
+     "series": "opener"
     }
    }
   },
@@ -4488,7 +4497,8 @@
       341.34,
       993.18,
       558.66
-     ]
+     ],
+     "series": "opener"
     }
    }
   },
@@ -5264,7 +5274,12 @@
    "updated": 1,
    "link": null,
    "locked": false,
-   "name": "07 How Snapline Works [slow drift]"
+   "name": "07 How Snapline Works [slow drift]",
+   "customData": {
+    "excalideck": {
+     "series": "opener"
+    }
+   }
   },
   {
    "id": "x3tjq9cex",
@@ -6005,7 +6020,8 @@
       322,
       437.33,
       246
-     ]
+     ],
+     "depth": 1
     }
    }
   },
@@ -6865,7 +6881,12 @@
    "updated": 1,
    "link": null,
    "locked": false,
-   "name": "09 The big picture [fade draw]"
+   "name": "09 The big picture [fade draw]",
+   "customData": {
+    "excalideck": {
+     "depth": 2
+    }
+   }
   },
   {
    "id": "x4xhhvcrs",
@@ -8380,7 +8401,8 @@
       322,
       437.33,
       246
-     ]
+     ],
+     "depth": 1
     }
    }
   },
@@ -9240,7 +9262,13 @@
    "updated": 1,
    "link": null,
    "locked": false,
-   "name": "12 Snapline, from outside [fade]"
+   "name": "12 Snapline, from outside [fade]",
+   "customData": {
+    "excalideck": {
+     "depth": 2,
+     "series": "inside"
+    }
+   }
   },
   {
    "id": "x6lgubxle",
@@ -10528,7 +10556,13 @@
    "updated": 1,
    "link": null,
    "locked": false,
-   "name": "13 Opening the box [morph]"
+   "name": "13 Opening the box [morph]",
+   "customData": {
+    "excalideck": {
+     "depth": 2,
+     "series": "inside"
+    }
+   }
   },
   {
    "id": "x7ghbq1ql",
@@ -12340,7 +12374,13 @@
    "updated": 1,
    "link": null,
    "locked": false,
-   "name": "14 Where data lives [morph pop]"
+   "name": "14 Where data lives [morph pop]",
+   "customData": {
+    "excalideck": {
+     "depth": 2,
+     "series": "inside"
+    }
+   }
   },
   {
    "id": "x8n5vixvq",
@@ -13855,7 +13895,8 @@
       322,
       437.33,
       246
-     ]
+     ],
+     "depth": 1
     }
    }
   },
@@ -15633,7 +15674,13 @@
    "updated": 1,
    "link": null,
    "locked": false,
-   "name": "17 The whole system [fade]"
+   "name": "17 The whole system [fade]",
+   "customData": {
+    "excalideck": {
+     "depth": 2,
+     "series": "upload"
+    }
+   }
   },
   {
    "id": "xawq3lck4",
@@ -17795,7 +17842,13 @@
    "updated": 1,
    "link": null,
    "locked": false,
-   "name": "18 Following an upload [morph]"
+   "name": "18 Following an upload [morph]",
+   "customData": {
+    "excalideck": {
+     "depth": 2,
+     "series": "upload"
+    }
+   }
   },
   {
    "id": "xcdsmush7",
@@ -19083,7 +19136,12 @@
    "updated": 1,
    "link": null,
    "locked": false,
-   "name": "19 Inside Upload Service [zoom]"
+   "name": "19 Inside Upload Service [zoom]",
+   "customData": {
+    "excalideck": {
+     "depth": 2
+    }
+   }
   },
   {
    "id": "xd8u2d4jr",
@@ -20859,7 +20917,12 @@
    "updated": 1,
    "link": null,
    "locked": false,
-   "name": "20 Back to the system [zoom]"
+   "name": "20 Back to the system [zoom]",
+   "customData": {
+    "excalideck": {
+     "depth": 2
+    }
+   }
   },
   {
    "id": "xee5vjxjn",
@@ -22374,7 +22437,8 @@
       584,
       437.33,
       246
-     ]
+     ],
+     "depth": 1
     }
    }
   },
@@ -24152,7 +24216,13 @@
    "updated": 1,
    "link": null,
    "locked": false,
-   "name": "23 One resizer [fade]"
+   "name": "23 One resizer [fade]",
+   "customData": {
+    "excalideck": {
+     "depth": 2,
+     "series": "resizers"
+    }
+   }
   },
   {
    "id": "xgnkqcsoa",
@@ -26485,7 +26555,13 @@
    "updated": 1,
    "link": null,
    "locked": false,
-   "name": "24 Scaling the resizers [morph pop]"
+   "name": "24 Scaling the resizers [morph pop]",
+   "customData": {
+    "excalideck": {
+     "depth": 2,
+     "series": "resizers"
+    }
+   }
   },
   {
    "id": "xi5nwf4f2",
@@ -28000,7 +28076,8 @@
       584,
       437.33,
       246
-     ]
+     ],
+     "depth": 1
     }
    }
   },
@@ -29236,7 +29313,12 @@
    "updated": 1,
    "link": null,
    "locked": false,
-   "name": "27 Where it runs [camera]"
+   "name": "27 Where it runs [camera]",
+   "customData": {
+    "excalideck": {
+     "depth": 2
+    }
+   }
   },
   {
    "id": "xk5k2gvwz",

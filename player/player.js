@@ -2,7 +2,7 @@
 import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APPEARS } from "../src/scene.js";
 {
   const $ = (s) => document.querySelector(s);
-  const canvas = $("#c"), ctx = canvas.getContext("2d");
+  let canvas = $("#c"), ctx = canvas.getContext("2d"); // swapped briefly by thumb(), which draws on its own canvas
   const gen = rough.generator();
 
   // ── small utilities ─────────────────────────────────────────────────────────
@@ -599,7 +599,7 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
     anim = { tr: buildTransition(scene.slides[from], scene.slides[to], s.mode, s.appear, s.speed, s.stagger), t0: performance.now(), from, to };
     idx = to;
     hud(true);
-    history.replaceState(null, "", `${location.search}#${idx + 1}`);
+    history.replaceState(null, "", `${location.search}#${idx + 1}`); tell({ excalideck: "slide", idx });
     requestDraw();
   }
   function replay() {
@@ -611,7 +611,7 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
   function closeOverview(to) {
     const fromR = currentWorldRect(); overview = false;
     idx = to; ovAnim = { a: fromR, b: rectOf(scene.slides[idx]), t0: performance.now(), dur: 1200, ampA: 0, ampB: driftAmp(scene.slides[idx]) };
-    history.replaceState(null, "", `${location.search}#${idx + 1}`);
+    history.replaceState(null, "", `${location.search}#${idx + 1}`); tell({ excalideck: "slide", idx });
     requestDraw(); hud(true);
   }
   function currentWorldRect() {
@@ -686,6 +686,7 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
   const cycle = (list, v) => list[(list.indexOf(v) + 1) % list.length];
 
   addEventListener("keydown", (e) => {
+    if (e.altKey && /^Digit[1-4]$/.test(e.code) && EMBED) { tell({ excalideck: "key", key: `view${e.code.slice(5)}` }); e.preventDefault(); return; } // the library's views
     if (e.metaKey || e.ctrlKey || e.altKey || !scene) return;
     const k = e.key;
     if (k === "ArrowRight" || k === "PageDown" || k === "ArrowDown" || (k === " " && !e.shiftKey)) go((anim ? anim.to : idx) + 1);
@@ -705,7 +706,7 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
       hudOn = !hudOn; stored("excalideck.hud", hudOn ? "on" : "off");
       toast(`slide counter ${hudOn ? "on" : "off"}`); hud(true);
     }
-    else if ((k === "\\" || k === "/") && window.parent !== window) parent.postMessage({ excalideck: "key", key: k }, location.origin); // the library's keys
+    else if ((k === "\\" || k === "/") && EMBED) tell({ excalideck: "key", key: k }); // the library's keys
     else if (k === "d" || k === "D") { driftOn = !driftOn; toast(`drift ${driftOn ? "on (slides tagged [drift])" : "off"}`); requestDraw(); }
     else return;
     e.preventDefault();
@@ -722,6 +723,8 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
     go((anim ? anim.to : idx) + (e.shiftKey ? -1 : 1));
   });
 
+  const EMBED = window.parent !== window;
+  function tell(msg) { if (EMBED) parent.postMessage(msg, location.origin); }
   const params = new URLSearchParams(location.search);
   const STATIC = params.has("static"); // ?static&frame=N → no animation, no HUD (used by `excalideck render`)
   async function useData(data, name, keepPlace) {
@@ -740,6 +743,7 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
     document.title = name || "excalideck";
     if (!STATIC && keep === null) hud(true);
     requestDraw();
+    tell({ excalideck: "deck", slides: scene.slides.map((x) => ({ title: x.title, name: x.name, depth: x.depth, series: x.series })), idx });
     readyResolve(scene.slides.length);
   }
   let readyResolve; const ready = new Promise((r) => (readyResolve = r));
@@ -764,6 +768,31 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
   }, 1000);
   if (STATIC) document.body.classList.add("static");
 
+  // ── in the library: tell it where we are, draw thumbnails for its overview, go where it says ────────────────
+  // Slide i, finished, as an image `width` px wide. Drawn on a canvas of its own, so the slide on screen is untouched.
+  function thumb(i, width = 480) {
+    const s = scene?.slides[i];
+    if (!s) return null;
+    const keep = [canvas, ctx, dpr];
+    canvas = document.createElement("canvas"); canvas.width = width; canvas.height = Math.round((width * s.h) / s.w);
+    ctx = canvas.getContext("2d"); dpr = 1;
+    try {
+      clear(); ctx.save(); setView({ x: 0, y: 0, w: s.w, h: s.h }); paintBars(staticOf(s), 0, s, s, s.w, s.h); clipTo(s.w, s.h);
+      renderTransition(staticOf(s), 0); ctx.restore();
+      return canvas.toDataURL("image/webp", 0.82);
+    } finally { [canvas, ctx, dpr] = keep; }
+  }
+  addEventListener("message", (e) => {
+    if (e.origin !== location.origin || e.source !== parent || !scene) return;
+    const m = e.data || {};
+    if (m.excalideck === "go") go(m.idx);
+    if (m.excalideck === "thumbs") { // one slide per task, so the player stays responsive while they're drawn
+      const n = scene.slides.length, mine = scene;
+      const next = (i) => { if (i >= n || scene !== mine) return; tell({ excalideck: "thumb", i, url: thumb(i, m.width), gen: m.gen }); setTimeout(() => next(i + 1), 0); };
+      next(0);
+    }
+  });
+
   window.__deck = { go, ready, get idx() { return idx; }, get count() { return scene?.slides.length ?? 0; },
-    get busy() { return !!anim || !!ovAnim; }, over, stats };
+    get busy() { return !!anim || !!ovAnim; }, over, stats, thumb };
 }

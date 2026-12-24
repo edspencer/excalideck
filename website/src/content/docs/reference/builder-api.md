@@ -42,6 +42,8 @@ Run scripts with `excalideck build talk.mjs`, which resolves the `excalideck` im
 | `at` | `[x, y]`, the frame's place on the canvas. Default: the next place on a grid. Put it far away for `camera` |
 | `drift` | `true` for a slow camera drift while the slide is on screen ([Drift](/transitions/#drift)) |
 | `view` | `[x, y, w, h]`: show only this part of the slide, scaled up to fill it. Between two slides with the same shapes, a change of view is a camera move ([A camera inside one slide](/transitions/#a-camera-inside-one-slide)) |
+| `depth` | how far the slide is indented in the [library's overview](/library/#the-overview). Its parent is the nearest slide above it with a smaller depth. Default 0 |
+| `series` | an id that links consecutive slides into one series in the overview, such as the steps that build up one picture |
 
 The frame is named `NN title [tags]`, which is what the player reads, so a deck built by a script is a deck you can go
 on editing in Excalidraw. [Transitions](/transitions/) describes the options.

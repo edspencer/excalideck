@@ -28,13 +28,15 @@ const board = deck.board({
 });
 
 // Each section begins on the board (unless we're already there), then dives into its card.
+// For the deck overview: the board is at depth 0, each card's title slide at 1, and the section's slides at 2.
 function section(i, { fromBoard = false } = {}) {
   if (!fromBoard) board.overview();
-  board.zoom(i);
+  board.zoom(i, { depth: 1 });
 }
+const IN = { depth: 2 };
 
 // ── the opener: preview every topic ──────────────────────────────────────────
-board.tour({ mark: false });   // board → card 1 → … → card 5 → board, all grey again at the end
+board.tour({ mark: false, series: "opener" });   // board → card 1 → … → card 5 → board, all grey again at the end
 
 // ── shared drawings (as in examples/snapline) ────────────────────────────────
 function context(f) {
@@ -87,7 +89,7 @@ function system(f, o = {}) {
 // ── 1 · The big picture ──────────────────────────────────────────────────────
 section(0, { fromBoard: true });
 {
-  const f = deck.frame("The big picture", { transition: "fade", appear: "draw" });
+  const f = deck.frame("The big picture", { ...IN, transition: "fade", appear: "draw" });
   f.title("The big picture");
   context(f);
   f.caption("Snapline is one box: people on the left, the services it leans on to the right");
@@ -96,12 +98,12 @@ section(0, { fromBoard: true });
 // ── 2 · Inside Snapline ──────────────────────────────────────────────────────
 section(1);
 {
-  let f = deck.frame("Snapline, from outside", { transition: "fade" });
+  let f = deck.frame("Snapline, from outside", { ...IN, series: "inside", transition: "fade" });
   f.title("Snapline, from outside");
   context(f);
   f.caption("where we left it: one box");
 
-  f = deck.frame("Opening the box", { transition: "morph" });
+  f = deck.frame("Opening the box", { ...IN, series: "inside", transition: "morph" });
   f.title("Opening the box");
   f.region("Snapline", { x: 290, y: 120, w: 560, h: 690 });
   const ph = f.box("Photographer", { x: 40, y: 250, w: 190, h: 100, color: "orange", shape: "ellipse" });
@@ -118,7 +120,7 @@ section(1);
   f.arrow(up, cs); f.arrow(notif, push);
   f.caption("the box grows into a region; arrows re-attach to the parts inside");
 
-  f = deck.frame("Where data lives", { transition: "morph", appear: "pop" });
+  f = deck.frame("Where data lives", { ...IN, series: "inside", transition: "morph", appear: "pop" });
   f.title("Where data lives");
   system(f);
   f.caption("the stores pop in, and the region stretches to fit");
@@ -127,17 +129,17 @@ section(1);
 // ── 3 · Following an upload ──────────────────────────────────────────────────
 section(2);
 {
-  let f = deck.frame("The whole system", { transition: "fade" });
+  let f = deck.frame("The whole system", { ...IN, series: "upload", transition: "fade" });
   f.title("Following an upload");
   system(f);
 
-  f = deck.frame("Following an upload", { transition: "morph" });
+  f = deck.frame("Following an upload", { ...IN, series: "upload", transition: "morph" });
   f.title("Following an upload");
   system(f, { dim: true, hot: new Set(["ph", "api", "up", "bus", "rs", "cs", "ph-api", "api-up", "up-bus", "bus-rs", "rs-cs"]) });
   [[262, 268], [515, 345], [790, 345], [1032, 345], [1282, 230]].forEach(([x, y], i) => f.badge(i + 1, { x, y }));
   f.caption("one path in red, in five steps");
 
-  f = deck.frame("Inside Upload Service", { transition: "zoom" });
+  f = deck.frame("Inside Upload Service", { ...IN, transition: "zoom" });
   f.title("Inside Upload Service");
   f.region("Upload Service", { x: 300, y: 140, w: 960, h: 680, color: "green" });
   const api = f.box("API Gateway", { x: 60, y: 400, w: 170, h: 90 });
@@ -154,7 +156,7 @@ section(2);
   f.arrow(sign, cs); f.arrow(pub, bus); f.arrow(meta, pg);
   f.caption("the camera dives into Upload Service");
 
-  f = deck.frame("Back to the system", { transition: "zoom" });
+  f = deck.frame("Back to the system", { ...IN, transition: "zoom" });
   f.title("Back to the system");
   system(f);
 }
@@ -162,11 +164,11 @@ section(2);
 // ── 4 · Scaling up ───────────────────────────────────────────────────────────
 section(3);
 {
-  let f = deck.frame("One resizer", { transition: "fade" });
+  let f = deck.frame("One resizer", { ...IN, series: "resizers", transition: "fade" });
   f.title("Scaling the resizers");
   system(f);
 
-  f = deck.frame("Scaling the resizers", { transition: "morph", appear: "pop" });
+  f = deck.frame("Scaling the resizers", { ...IN, series: "resizers", transition: "morph", appear: "pop" });
   f.title("Scaling the resizers");
   system(f, { scaled: true });
   f.caption("extra copies clone out of the original; the autoscaler pops in");
@@ -175,7 +177,7 @@ section(3);
 // ── 5 · Where it runs: far away on the canvas, so the camera flies there ────
 section(4);
 {
-  const f = deck.frame("Where it runs", { transition: "camera", at: [12000, 6000] });
+  const f = deck.frame("Where it runs", { ...IN, transition: "camera", at: [12000, 6000] });
   f.title("Where it runs");
   const cdn = f.box("Global CDN", { x: 500, y: 140, w: 600, h: 80, color: "cyan", size: 24 });
   f.region("us-east-1", { x: 70, y: 270, w: 700, h: 540, color: "gray" });

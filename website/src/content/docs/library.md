@@ -4,8 +4,9 @@ description: Every deck you have in one page, with a picker down the right, from
 ---
 
 `excalideck serve` presents one deck, which is what you want when you share a talk. `excalideck library` is for the
-rest of the time: one page listing every deck you have, wherever it lives, with a picker down the right. It works
-like Localidraw's canvas picker, and its config file has the same shape.
+rest of the time: one page with every deck you have, wherever it lives. The deck you're on plays on the left, and
+its overview runs down the right. The deck chooser, which works like Localidraw's canvas picker, is a page below the
+overview. Its config file has the same shape as Localidraw's.
 
 ```sh
 excalideck add ~/code/diagrams                       # a folder: every .excalidraw file under it
@@ -13,9 +14,49 @@ excalideck add "~/talks/intro/Intro.excalidraw"      # one deck
 excalideck library -o
 ```
 
-Click a deck to present it on the left. It's the same player as `serve`, with the same keys and the same live
-reload. The page's link, `/library/?deck=<id>`, opens that deck again. **Present ↗** opens it on its own, full
-window, with no picker. <kbd>\\</kbd> shows or hides the picker, and <kbd>/</kbd> finds a deck by name.
+Click the deck's name at the top of the sidebar to get to the chooser, then click a deck to present it on the left.
+It's the same player as `serve`, with the same keys and the same live reload. The page's link,
+`/library/?deck=<id>`, opens that deck again. **▶** presents it on its own, full window, with no sidebar.
+<kbd>\\</kbd> shows or hides the sidebar, and <kbd>/</kbd> finds a deck by name.
+
+## The overview
+
+The overview is the deck's slides from top to bottom, nested like the slide sorter in Keynote or Google Slides:
+an agenda, then each section's divider, then its slides. Click a slide to go there; the slide on screen is
+highlighted, and its part of the tree opens as you present. The carets open and close the rest.
+
+Four views show the same tree. The icons at the bottom right switch between them, and so do <kbd>⌥1</kbd> to
+<kbd>⌥4</kbd> (Excalidraw's own number keys pick its tools, hence the <kbd>⌥</kbd>). The library remembers the last
+one you used.
+
+| View | |
+|---|---|
+| Outline | titles only, as a tree. The tersest, and the quickest to scan |
+| Filmstrip | a thumbnail per slide, indented like Keynote's. A series is a stack of cards until you open it |
+| Rows and strips | the tree with a small thumbnail per row. A series is one row with a strip of its steps, so you see the picture build |
+| Section map | the whole deck on one screen: a card per top-level slide, a grid of tiny thumbnails in each, series underlined |
+
+### Nesting and series
+
+The tree comes from two fields in each frame's `customData.excalideck`. excalideck infers neither of them from titles
+or numbers. The deck's author says what the structure is, by hand or by having an agent write it.
+
+```json
+{ "depth": 2, "series": "checkout-flow" }
+```
+
+- **`depth`** (0 if left out) indents a slide. Its parent is the nearest slide above it with a smaller depth, so 0
+  for an agenda, 1 for a section divider and 2 for the section's slides makes a three-level tree.
+- **`series`** links consecutive slides with the same id into one series, such as five slides that build up one
+  picture. In the overview a series is one node, at its first slide's depth, with the steps inside it. A series is
+  one run: the same id further on starts a second series, and [`check`](/checking/) warns about it.
+
+From the builder, they're the `depth` and `series` options of [`deck.frame()`](/reference/builder-api/#deckframetitle-options).
+Excalidraw keeps `customData` but has no menu for it, so in a file drawn by hand you add them by editing the JSON.
+
+In the section map, a card is named after its top slide. When that title repeats on another card, as an agenda
+does when you come back to it before each section, the card takes its first child's title instead, and the repeat
+is drawn faded.
 
 ## The config file
 
@@ -57,5 +98,6 @@ Like `serve`, it listens on 127.0.0.1 only.
 
 ## Editing
 
-The library is read-only for now. Editing a deck in place, from the same page, is planned: the picker stays, and
-the player on the left gives way to an editor for the same deck id.
+The library is read-only for now. Editing a deck in place, from the same page, is planned: the sidebar stays, and
+the player on the left gives way to an editor for the same deck id. The overview will then be where you set a
+slide's depth and series too.
