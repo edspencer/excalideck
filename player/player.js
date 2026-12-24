@@ -274,6 +274,7 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
     return p;
   }
 
+  const FILL_EVENODD = new Set(["curve", "polygon", "path"]);
   function paint(drawable, strokeC, fillC, prog, fillA, dash) {
     const o = drawable.options;
     for (const set of drawable.sets) {
@@ -282,7 +283,9 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
         ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.stroke(opsToPath(set.ops, prog));
       } else if (fillA > 0) {
         ctx.save(); ctx.globalAlpha *= fillA; ctx.setLineDash([]);
-        if (set.type === "fillPath") { ctx.fillStyle = fillC; ctx.fill(opsToPath(set.ops), "evenodd"); }
+        // rough.js's own rule, which Excalidraw uses: a solid ellipse fill is two overlapping loops, so evenodd would
+        // cancel it out, while a closed line that crosses itself leaves holes, as it does in Excalidraw
+        if (set.type === "fillPath") { ctx.fillStyle = fillC; ctx.fill(opsToPath(set.ops), FILL_EVENODD.has(drawable.shape) ? "evenodd" : "nonzero"); }
         else { ctx.strokeStyle = fillC; ctx.lineWidth = o.fillWeight > 0 ? o.fillWeight : o.strokeWidth / 2; ctx.stroke(opsToPath(set.ops)); }
         ctx.restore();
       }
