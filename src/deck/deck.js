@@ -157,7 +157,7 @@ function parseManifest(text, deck) {
       if (ind === 0 && tk[0] === "background") { deck.background = tk[1][0] === '"' ? JSON.parse(tk[1]) : tk[1]; return; }
       if (ind === 0 && tk[0] === "agenda") { deck.agenda = { board: tk[1], sections: [] }; inAgenda = true; return; }
       if (ind % 2) throw new Error("indent the outline by two spaces per level");
-      const entry = { depth: ind / 2, ref: null, agenda: null, series: null, tags: null, mark: null };
+      const entry = { depth: ind / 2, ref: null, agenda: null, series: null, tags: null, mark: null, title: null };
       let rest;
       if (AGENDA.has(tk[0])) {
         entry.agenda = { kind: tk[0], section: tk[0] === "overview" ? null : tk[1] };
@@ -166,6 +166,7 @@ function parseManifest(text, deck) {
       for (const t of rest) {
         let m;
         if (t[0] === "[") entry.tags = t.slice(1, -1).trim();
+        else if (t[0] === '"' && entry.agenda) entry.title = JSON.parse(t);
         else if ((m = /^series=(.+)$/.exec(t))) entry.series = m[1][0] === '"' ? JSON.parse(m[1]) : m[1];
         else if (t === "mark" || t === "nomark") entry.mark = t === "mark";
         else if ((m = /^view=(.+)$/.exec(t))) entry.view = m[1].split(",").map(Number);
@@ -230,7 +231,7 @@ export function printDeck(deck, notes = {}) {
   m.push("");
   for (const e of deck.order) {
     const head = e.agenda ? (e.agenda.section ? `${e.agenda.kind} ${e.agenda.section}` : e.agenda.kind) : e.ref;
-    m.push(`${"  ".repeat(e.depth)}${head}${tagsOf(e.tags)}${e.series ? ` series=${e.series}` : ""}${e.mark != null ? (e.mark ? " mark" : " nomark") : ""}${e.view ? ` view=${e.view.join(",")}` : ""}`);
+    m.push(`${"  ".repeat(e.depth)}${head}${e.title != null ? " " + q(e.title) : ""}${tagsOf(e.tags)}${e.series ? ` series=${e.series}` : ""}${e.mark != null ? (e.mark ? " mark" : " nomark") : ""}${e.view ? ` view=${e.view.join(",")}` : ""}`);
   }
   out["deck.exd"] = m.join("\n") + "\n";
   if (deck.styles.size || deck.components.size) {

@@ -11,12 +11,15 @@ excalideck library [folder…] [--port <n>] [-o] [-q]
 excalideck add <folder|deck> [--name <name>] · remove <name|path> · decks [--json]
 excalideck new <name> · build <talk.mjs> · dev <talk.mjs|deck.excalidraw>
 excalideck check <deck.excalidraw> [--json] [--verbose]
+excalideck convert <deck.excalidraw> [--out <folder>] [--precision <n>] · export <folder> [--out <file>]
 excalideck render <deck.excalidraw> [--out <dir>] [--frame <n>] [--scale <n>]
 excalideck record <deck.excalidraw> [--out <file.webm>] [--width <n>] [--hold <ms>]
 excalideck busy [--json]
 excalideck doctor [--json] [--offline]
 excalideck --help | --version
 ```
+
+Wherever a command takes a deck, a deck folder works too ([The deck format](/deck-format/)).
 
 `excalideck <command> --help` explains one command. A flag that a command can't act on is a usage error that names
 the command that does take it.
@@ -32,6 +35,8 @@ the command that does take it.
 | `build <talk.mjs>` | run the script, then check what it wrote. Exits 1 if the check finds an error |
 | `dev <talk.mjs>` | build, check and serve, then build and check again on every save. Given a `.excalidraw` file instead, it checks and serves that |
 | `check <deck>` | layout problems slide by slide, and what each transition will do ([The layout checker](/checking/)) |
+| `convert <deck>` | write a `.excalidraw` deck as a deck folder: text files, one per slide ([The deck format](/deck-format/)). Lists look-alikes it didn't merge. The `.excalidraw` file isn't changed |
+| `export <folder>` | write a deck folder as one `.excalidraw` file, one frame per slide |
 | `render <deck>` | a PNG per slide, plus `sheet.png` with all of them. Needs Playwright ([PNGs and video](/render-and-record/)) |
 | `record <deck>` | a `.webm` of the deck playing through. Needs Playwright |
 | `busy` | is the excalideck running here busy? It never is (below) |

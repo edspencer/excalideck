@@ -18,7 +18,9 @@ const RESERVED = new Set(["overview", "focus", "zoom"]);
 
 export function slugify(s, max = 24) {
   const t = String(s).toLowerCase().normalize("NFKD").replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "");
-  return t.slice(0, max).replace(/-+$/, "");
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max + 1), at = cut.lastIndexOf("-");
+  return (at > max / 2 ? cut.slice(0, at) : t.slice(0, max)).replace(/-+$/, ""); // whole words when they fit
 }
 const LETTER = { rect: "r", oval: "o", diamond: "d", text: "t", arrow: "a", line: "l", image: "img", draw: "draw", embed: "embed", raw: "x" };
 function uniq(base, used) { let id = base, n = 2; while (used.has(id) || RESERVED.has(id)) id = `${base}-${n++}`; used.add(id); return id; }
@@ -102,8 +104,9 @@ export function convert(data, opts = {}) {
     const pairUp = (i) => { const q = new Map([...baseBySig].map(([k, v]) => [k, [...v]])); return rawOf[i].map((e) => q.get(sig(e))?.shift() ?? null); };
     const W = deck.size[0], H = deck.size[1];
     const variants = new Map(); // `${state} ${id}` → props
-    const visited = new Set(), plan = [];
-    // first pass: work out each candidate's kind and section, and the looks of visited and current cards
+    const plan = [];
+    // first pass: each candidate's kind and section, which cards it shows as covered, and how covered and current
+    // cards look. A card counts as covered on a slide when it looks different from the board (and isn't current).
     for (const i of cand) {
       const s = S[i];
       if (s.w !== W || s.h !== H) continue;
@@ -117,32 +120,39 @@ export function convert(data, opts = {}) {
       }
       const pairs = pairUp(i);
       if (pairs.some((j) => j == null)) continue;
-      const lit = new Set(visited); if (sec) lit.add(sec.id);
       const fm = toFormat(rawOf[i], s, new Map(rawOf[i].map((e, t) => [e.id, items[pairs[t]].id])));
-      const sc = s.view ? W / s.view[2] : 1;
+      const sc = s.view ? W / s.view[2] : 1, lit = new Set(), diffs = [];
       fm.forEach((el, t) => {
         const base = items[pairs[t]], secId = base.p.section;
-        if (!secId || !lit.has(secId)) return;
+        if (!secId) return;
         const R = resolve(el), RB = resolve(base), d = {};
         for (const k of [...STYLE_PROPS, "sat", "grid"]) {
           if (el.text == null && ["fs", "font", "align", "valign", "lh", "color"].includes(k)) continue;
           let v = R[k]; if (v != null && sc !== 1 && ["sw", "fs", "grid"].includes(k)) v = r2(v / sc);
           if (!same(v, RB[k]) && !(typeof v === "number" && typeof RB[k] === "number" && Math.abs(v - RB[k]) < 0.006)) d[k] = v;
         }
-        const state = sec && secId === sec.id ? "current" : "visited";
-        const key = `${state} ${base.id}`;
-        if (!variants.has(key)) variants.set(key, d);
+        if (Object.keys(d).length && secId !== sec?.id) lit.add(secId);
+        diffs.push([base.id, secId, d]);
       });
-      plan.push({ i, kind, sec });
-      if (kind === "zoom") visited.add(sec.id);
+      for (const [id, secId, d] of diffs) {
+        const state = sec && secId === sec.id ? "current" : lit.has(secId) ? "visited" : null;
+        if (state && !variants.has(`${state} ${id}`)) variants.set(`${state} ${id}`, d);
+      }
+      plan.push({ i, kind, sec, lit });
     }
+    // whether a focus or zoom marks its card as covered: does the next agenda slide show it covered?
+    plan.forEach((p, k) => {
+      if (!p.sec) return;
+      const next = plan[k + 1], marked = next ? next.lit.has(p.sec.id) : p.kind === "zoom";
+      if (marked !== (p.kind === "zoom")) p.mark = marked;
+    });
     // current = what a current card shows beyond a visited one
     for (const [key, d] of variants) {
       if (!key.startsWith("current ")) continue;
       const v = variants.get("visited " + key.slice(8));
       if (v) for (const k of Object.keys(d)) if (same(v[k], d[k])) delete d[k];
     }
-    // `only=overview`: on the whole board but on none of the camera slides
+    // `only=overview`: on the whole board but on none of the camera slides (plan entries hold no pairs; work them out)
     for (const it of items) {
       const inViews = plan.some((p) => p.kind !== "overview" && pairUp(p.i).some((j) => j != null && items[j] === it));
       if (plan.some((p) => p.kind !== "overview") && !inViews) it.p.only = "overview";
@@ -153,24 +163,22 @@ export function convert(data, opts = {}) {
       board.variants.push({ state, id, f: { p: d } });
     }
     board.variants.sort((a, b) => (a.state === b.state ? 0 : a.state === "visited" ? -1 : 1) || items.findIndex((x) => x.id === a.id) - items.findIndex((x) => x.id === b.id));
-    // second pass: generate each candidate and keep it only if it comes out the same as the original
+    // second pass: generate them all, in order, and keep each one only if it comes out the same as the original
     const trial = emptyDeck(); Object.assign(trial, { size: deck.size, board, agenda: { board: board.slug, sections: sections.map(({ id, card, title }) => ({ id, card, title })) } });
-    let tv = new Set();
-    for (const p of plan) {
-      const s = S[p.i], cd = s.el?.customData?.excalideck || {};
-      const entry = { depth: s.depth, ref: null, agenda: { kind: p.kind, section: p.sec?.id ?? null }, series: s.series, tags: tagsOf(s.name), mark: null };
-      trial.order = [...[...tv].map((id) => ({ depth: 0, agenda: { kind: "zoom", section: id }, mark: true })), entry];
-      const out = compileDeck(trial).at(-1);
-      const pairs = pairUp(p.i), want = toFormat(rawOf[p.i], s, new Map(rawOf[p.i].map((e, t) => [e.id, items[pairs[t]].id])));
-      const bad = compareSlide(want, out.elements);
-      if (bad.length) { report.agendaRejected.push({ slide: p.i + 1, why: bad.slice(0, 5) }); continue; }
-      if (p.kind === "zoom") tv.add(p.sec.id);
+    const mk = (p) => { const s = S[p.i]; return { depth: s.depth, ref: null, agenda: { kind: p.kind, section: p.sec?.id ?? null }, series: s.series, tags: tagsOf(s.name), mark: p.mark ?? null, title: null }; };
+    trial.order = plan.map(mk);
+    const out = plan.length ? compileDeck(trial) : [];
+    plan.forEach((p, k) => {
+      const s = S[p.i], pairs = pairUp(p.i), ids = new Map(rawOf[p.i].map((e, t) => [e.id, items[pairs[t]].id]));
+      const bad = compareSlide(toFormat(rawOf[p.i], s, ids), out[k].elements);
+      if (bad.length) { report.agendaRejected.push({ slide: p.i + 1, why: bad.slice(0, 5) }); return; }
+      const entry = trial.order[k], own = parseFrameName(s.name, p.i).title;
+      if (own !== out[k].title) entry.title = own;
       entries[p.i] = entry; agendaIdx.add(p.i);
       report.agenda.push({ slide: p.i + 1, kind: p.kind, section: p.sec?.id ?? null });
-      report.ids[p.i] = new Map(rawOf[p.i].map((e, t) => [e.id, items[pairs[t]].id]));
-      const seeds = new Map(rawOf[p.i].map((e, t) => [items[pairs[t]].id, legacy(e)]));
-      entry._seeds = seeds;
-    }
+      report.ids[p.i] = ids;
+      entry._seeds = new Map(rawOf[p.i].map((e, t) => [items[pairs[t]].id, legacy(e)]));
+    });
     if (agendaIdx.size) { deck.board = board; deck.agenda = trial.agenda; }
   }
 
@@ -250,7 +258,7 @@ export function convert(data, opts = {}) {
   if (o.seeds === false) deck.seeds.clear();
 
   if (o.styles) report.styles = extractStyles(deck);
-  report.nearMatches = nearMatches(data, labelOf);
+  report.nearMatches = nearMatches(deck);
   return { deck, report };
 
   // ── helpers that need the slides ───────────────────────────────────────────
@@ -347,19 +355,26 @@ export function compareSlide(want, got, styles) {
     if (!g) { bad.push(`missing ${w.id}`); return; }
     if (got[i]?.id !== w.id) bad.push(`order at ${i}: ${w.id} vs ${got[i]?.id}`);
     const Rw = resolve(w, styles), Rg = g.r || resolve(g, styles);
+    const pointy = isLine(w.kind) || w.kind === "draw";
+    if (pointy) { // where the points are, however they're written
+      const pa = absPts(w, Rw), pb = absPts(g, Rg);
+      if (pa.length !== pb.length || pa.some((q, t) => Math.abs(q[0] - pb[t][0]) > 0.02 || Math.abs(q[1] - pb[t][1]) > 0.02)) bad.push(`${w.id}.points`);
+    }
     for (const k of Object.keys(Rw)) {
+      if (pointy && (k === "pts" || k === "p0")) continue;
       if (k === "section" || k === "only") continue;
       const a = Rw[k], b = Rg[k];
       if (typeof a === "number" && typeof b === "number" ? Math.abs(a - b) > 0.02 : !same(a, b) && !(k === "from" || k === "to" || k === "pts" || k === "p0") ) bad.push(`${w.id}.${k} ${a} vs ${b}`);
       if ((k === "pts" || k === "p0") && !samePts(a, b)) bad.push(`${w.id}.${k}`);
     }
-    for (const k of ["x", "y"]) if (Math.abs(w[k] - g[k]) > 0.02) bad.push(`${w.id}.${k} ${w[k]} vs ${g[k]}`);
+    if (!pointy) for (const k of ["x", "y"]) if (Math.abs(w[k] - g[k]) > 0.02) bad.push(`${w.id}.${k} ${w[k]} vs ${g[k]}`);
     const sw = sizeOf(w), sg = g.w != null ? [g.w, g.h] : sizeOf(g);
     if (sw && sg && (Math.abs(sw[0] - sg[0]) > 0.03 || Math.abs(sw[1] - sg[1]) > 0.03)) bad.push(`${w.id}.size ${sw} vs ${sg}`);
     if (w.text !== g.text) bad.push(`${w.id}.text`);
   });
   return bad;
 }
+const absPts = (e, R) => { const p = String(R.p0 || "0,0").split(",").map(Number), rest = String(R.pts || "").split(";").filter(Boolean).map((q) => q.split(",").map(Number)); return [p, ...rest].map(([x, y]) => [e.x + x, e.y + y]); };
 const samePts = (a, b) => { const p = (s) => String(s || "").split(/[;,]/).filter(Boolean).map(Number); const x = p(a), y = p(b); return x.length === y.length && x.every((v, i) => Math.abs(v - y[i]) < 0.03); };
 
 /** Exact repeats of a look become styles. Returns what it made. */
@@ -404,18 +419,24 @@ function styleName(kind, p) {
   return bits.join("-");
 }
 
-/** Look-alikes worth a person's decision: shapes with the same label drawn in different looks or sizes. */
-function nearMatches(data, labelOf) {
+/** Look-alikes worth a person's decision: shapes with the same label drawn in different looks or sizes. Counted on
+ *  the converted deck, so a shape a build-up inherits, or the agenda's camera, counts once. */
+function nearMatches(deck) {
   const groups = new Map();
-  for (const e of (data.elements || []).filter((x) => !x.isDeleted)) {
-    const lab = labelOf.get(e.id); if (!lab || !["rectangle", "ellipse", "diamond"].includes(e.type)) continue;
-    const text = lab.text.replace(/\s+/g, " ").trim();
-    const look = JSON.stringify([e.type, e.strokeColor, e.backgroundColor, e.strokeStyle, e.strokeWidth, e.roughness, e.opacity, lab.fontSize, lab.strokeColor, lab.textAlign, lab.verticalAlign]);
-    const g = groups.get(text) || groups.set(text, { text, uses: 0, looks: new Map(), sizes: new Set() }).get(text);
-    g.uses++; g.looks.set(look, (g.looks.get(look) || 0) + 1); g.sizes.add(`${Math.round(e.width)}x${Math.round(e.height)}`);
+  const visit = (el, where) => {
+    if (!el || el.op || !el.text || !["rect", "oval", "diamond"].includes(el.kind)) return;
+    const R = resolve(el, deck.styles), text = el.text.replace(/\s+/g, " ").trim();
+    const look = JSON.stringify([el.kind, R.stroke, R.fill, R.line, R.sw, R.rough, R.op, R.fs, R.color, R.align, R.valign]);
+    const g = groups.get(text) || groups.set(text, { text, uses: 0, looks: new Map(), sizes: new Set(), where: new Set() }).get(text);
+    g.uses++; g.looks.set(look, (g.looks.get(look) || 0) + 1); g.sizes.add(`${Math.round(el.w)}x${Math.round(el.h)}`); g.where.add(where);
+  };
+  for (const pic of deck.pictures.values()) {
+    for (const it of pic.items) visit(it.op === "add" ? it.item : it, pic.slug);
+    for (const st of pic.steps) for (const op of st.ops) if (op.op === "add") visit(op.item, pic.slug);
   }
+  if (deck.board) for (const it of deck.board.items) visit(it, deck.board.slug);
   return [...groups.values()].filter((g) => g.uses >= 3 && (g.looks.size > 1 || g.sizes.size > 1))
-    .map((g) => ({ text: g.text, uses: g.uses, looks: [...g.looks].map(([k, n]) => ({ look: JSON.parse(k), n })), sizes: [...g.sizes] }))
+    .map((g) => ({ text: g.text, uses: g.uses, looks: [...g.looks].map(([k, n]) => ({ look: JSON.parse(k), n })), sizes: [...g.sizes], files: [...g.where] }))
     .sort((a, b) => b.looks.length - a.looks.length || b.uses - a.uses);
 }
 export { pictureAt, throughCamera, isLine };

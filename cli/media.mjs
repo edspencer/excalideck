@@ -7,6 +7,7 @@ import { basename, dirname, join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { EXIT } from "../src/contract/exit-codes.js";
 import { createServer, listen } from "./server.mjs";
+import { readDeckData } from "./deck-source.mjs";
 import { ROOT, VERSION } from "./paths.mjs";
 
 /** Playwright from the project, from excalideck's own folder, or from a global install. */
@@ -46,7 +47,7 @@ export async function runRender(o, out) {
   const srv = await serveFor(o.deckFile, o.out);
   const browser = await pw.chromium.launch();
   try {
-    const data = JSON.parse(readFileSync(o.deckFile, "utf8"));
+    const data = readDeckData(o.deckFile);
     const frames = data.elements.filter((e) => e.type === "frame" && !e.isDeleted);
     const W = frames[0]?.width ?? 1600, H = frames[0]?.height ?? 900;
     const page = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: o.scale });

@@ -186,7 +186,7 @@ function agendaSlide(deck, entry, visited, n) {
     view = agendaView(kind, { x: card.x, y: card.y, w: card.w, h: card.h }, W, H);
   }
   const els = view ? list.map((e) => throughCamera(e, view, W, deck.styles)) : list;
-  return { key: AGENDA_SEED_KEY(kind, section, n), title: sec ? sec.title : b.title, tags: entry.tags || "", w: W, h: H, view, elements: els };
+  return { key: AGENDA_SEED_KEY(kind, section, n), title: entry.title ?? (sec ? sec.title : b.title), tags: entry.tags || "", w: W, h: H, view, elements: els };
 }
 
 // ── the whole deck ───────────────────────────────────────────────────────────
