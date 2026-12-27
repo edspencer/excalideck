@@ -809,6 +809,16 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
     }
   });
 
+  // The timeline the player would build to go from slide `from` to slide `to` (from = -1: the first slide building
+  // in), as plain data: which shapes pair up, how, and when each one moves. For tests that compare two decks' motion.
+  function timeline(from, to) {
+    const B = scene.slides[to], s = from < 0 ? { mode: "morph", appear: B.appear || "fade", speed: B.speed || 1, stagger: B.stagger } : settingsFor(to, from);
+    const A = from < 0 ? { items: [], w: B.w, h: B.h } : scene.slides[from];
+    const tr = buildTransition(A, B, s.mode, s.appear, s.speed, s.stagger);
+    return { mode: tr.mode, dur: tr.dur, Z: tr.Z || null, pairs: (tr.pairs || []).map((p) => ({ a: p.a?.id ?? null, b: p.b?.id ?? null,
+      spawn: p.spawn?.id ?? null, kind: p.kind, how: p.how ?? null, t0: p.t0, dur: p.dur, settled: !!p.settled, backdrop: !!p.backdrop,
+      box: (({ x, y, w, h }) => [x, y, w, h])(p.sb || p.sa) })) };
+  }
   window.__deck = { go, ready, get idx() { return idx; }, get count() { return scene?.slides.length ?? 0; },
-    get busy() { return !!anim || !!ovAnim; }, over, stats, thumb };
+    get busy() { return !!anim || !!ovAnim; }, over, stats, thumb, timeline };
 }
