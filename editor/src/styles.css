@@ -14,7 +14,8 @@ button { font: inherit; color: inherit; }
 svg { width: 14px; height: 14px; flex: none; }
 .loading { display: grid; place-items: center; height: 100%; color: var(--muted); }
 
-.app { position: fixed; inset: 0; display: grid; grid-template: 48px minmax(0, 1fr) / var(--nav) minmax(0, 1fr) var(--insp); }
+.app { position: fixed; inset: 0; display: grid; grid-template: 48px minmax(0, 1fr) / var(--nav) minmax(0, 1fr) var(--inspcol, var(--insp)); }
+.app.float-insp .insp { position: fixed; top: 48px; right: 0; bottom: 0; width: var(--insp); z-index: 6; box-shadow: -10px 0 28px rgba(20, 20, 40, .16); }
 .top { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 12px; border-bottom: 1px solid var(--line); background: #fff; z-index: 5; }
 .deckcell { width: calc(var(--nav) - 12px); flex: none; }
 .deckname { border: 0; background: none; font-weight: 700; font-size: 15px; padding: 5px 8px; border-radius: 6px; cursor: pointer; text-align: left; }
