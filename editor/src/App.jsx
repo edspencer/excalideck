@@ -490,7 +490,7 @@ export default function App() {
 
       <main className="center">
         {recovery && <div className="banner warn">
-          <span>Work on “{recovery.ref}” from {new Date(recovery.at).toLocaleTimeString()} wasn't saved before the editor closed.</span>
+          <span>Work on “{session.deck?.pictures.get(parseRef(recovery.ref)[0])?.title ?? recovery.ref}” from {new Date(recovery.at).toLocaleTimeString()} wasn't saved before the editor closed.</span>
           <button className="btn sm" onClick={() => restore(recovery)}>Restore it</button>
           <button className="btn sm ghost" onClick={() => { localStorage.removeItem(STORE(session.name)); setRecovery(null); }}>Discard</button>
         </div>}
