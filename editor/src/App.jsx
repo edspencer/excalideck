@@ -636,7 +636,18 @@ export default function App() {
     addEventListener("keydown", on, true);
     // Keys pressed in the editor's own panels are theirs: don't let Excalidraw (listening on the document) move a
     // selected shape when you arrow through the slide list or a divider.
-    const fence = (e) => { if (e.target.closest?.(".nav, .insp, .splitter, .top, .steps, .dialog, .banner, .menu") && !e.target.closest(".excalidraw")) e.stopPropagation(); };
+    const fence = (e) => {
+      if (!e.target.closest?.(".nav, .insp, .splitter, .top, .steps, .dialog, .banner, .menu") || e.target.closest(".excalidraw")) return;
+      // a tool key (R, O, T, 1…) pressed in the slide list is for the canvas: let Excalidraw have it, and the keyboard
+      // goes to the canvas. The list keeps its own keys (arrows, Enter, F2, Delete, Tab, Shift F10).
+      const toolKey = e.target.closest(".tree") && !typing(e.target) && !e.metaKey && !e.ctrlKey && !e.altKey && /^[a-z0-9]$/i.test(e.key) && !menu && !ask && !ed.current?.readOnly;
+      if (toolKey) {
+        const ex = wrap.current?.querySelector(".excalidraw"); e.stopPropagation(); e.preventDefault();
+        if (ex) { ex.focus({ preventScroll: true }); ex.dispatchEvent(new KeyboardEvent("keydown", { key: e.key, code: e.code, shiftKey: e.shiftKey, bubbles: true, cancelable: true })); }
+        return;
+      }
+      e.stopPropagation();
+    };
     document.body.addEventListener("keydown", fence);
     const unload = (e) => { if (ed.current?.dirty || status.kind === "saving") { e.preventDefault(); e.returnValue = ""; } };
     addEventListener("beforeunload", unload);
@@ -797,8 +808,6 @@ export default function App() {
           {vs && selCopy && !playing && (() => { const ps = vs.els.filter((x) => !x.isDeleted && x.customData?.excalideck?.use?.i === selCopy.i && !(x.type === "text" && x.containerId)); if (!ps.length) return null;
             const bs = ps.map(bbox), x0 = Math.min(...bs.map((b) => b[0])), y0 = Math.min(...bs.map((b) => b[1])), x1 = Math.max(...bs.map((b) => b[0] + b[2])), y1 = Math.max(...bs.map((b) => b[1] + b[3]));
             return box({ id: selCopy.i, x: x0, y: y0, width: x1 - x0, height: y1 - y0 }, 8, "ov-comp", `${selCopy.c}${selCopy.over.length ? " · own changes" : ""}`); })()}
-          {vs && makeCount > 0 && !selCopy && tab !== "comps" && !vs.editing && <button className="make-float" style={(() => { const by = new Map(vs.els.map((x) => [x.id, x])), bs = vs.sel.map((id) => by.get(id)).filter(Boolean).map(bbox); const [vx, vy] = toView(Math.max(...bs.map((b) => b[0] + b[2])), Math.min(...bs.map((b) => b[1]))); return { left: vx + 10, top: Math.max(4, vy - 34) }; })()}
-            onClick={() => setAsk({ kind: "make", ids: selIds() })} title="Make a component from the selected shapes">{I.comp} Make component</button>}
           {vs && flash && vs.els.filter((x) => flash.ids.has(x.id)).map((x) => box(x, 6, "ov-agent", "Changed in the files"))}
           {c?.kind === "agenda" && deck && <Agenda deck={deck} slides={slides} rows={rows} thumbs={lineThumbs} sel={c.sel ?? null} setSel={(sel) => setCur((x) => (x?.kind === "agenda" ? { ...x, sel } : x))}
             change={change} moveSection={moveSection} openSlide={(j) => { const [slug, step] = parseRef(deck.order[j].ref); go({ kind: "slide", slug, step }); }}
