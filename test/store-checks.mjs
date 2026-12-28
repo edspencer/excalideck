@@ -14,7 +14,10 @@ const ONE = "slides/one.exd", TWO = "slides/two.exd";
 const one = (label) => `slide "One"\ntext t "${label}" 64,44\n`;
 
 export function storeChecks(name, make) {
-  const check = (what, fn) => test(`${name}: ${what}`, async () => { const s = await make(); try { await fn(s); } finally { await s.close(); } });
+  const check = (what, fn) => test(`${name}: ${what}`, async () => {
+    const awake = setInterval(() => {}, 1000); // the server never keeps a process going, so while we wait on it something must
+    try { const s = await make(); try { await fn(s); } finally { await s.close(); } } finally { clearInterval(awake); }
+  });
 
   check("lists its decks, and reads one", async ({ store, id, other }) => {
     const ids = (await store.list()).groups.flatMap((g) => g.decks.map((d) => d.id));
