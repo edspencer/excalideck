@@ -87,6 +87,11 @@ component card 200x100
 Components can contain components. When two say different things, the nearest wins: a step's change, then the `use`
 line, then the outer component, then the inner one, then the style.
 
+A copy's parts are named `<copy>.<part>` (`c2.body`), so a step can change one (`~ c2.body fill=#ffc9c9`) and it
+moves smoothly from slide to slide. A size after the place (`use card c3 900,600 300x150`) resizes the whole copy:
+its parts' places and sizes, its lines' and arrows' points, and the components inside it. Text keeps its size.
+`-body` on a `use` line leaves that part out.
+
 `convert` only shares what is exactly the same. It names repeated looks as styles and lists shapes that look alike
 but differ, so you can decide what to merge.
 
@@ -153,7 +158,9 @@ An editor opens one slide or step as an Excalidraw scene and saves it back. Each
 
 - a shape the slide owns: its line changes
 - a shape from an earlier step: a `~` line on this step
-- a part of a component: an override on the `use` line
+- a part of a component: an override on the `use` line (`body.fill=#ffc9c9`)
+- a whole copy moved or resized: its `use` line's place and size, and nothing else
+- a copy pasted or duplicated, on this slide or another: a new `use` line (a partial copy leaves the other parts out)
 - a deleted shape: its line goes, or a `-` line if it came from earlier
 - a new shape: a `+` line, with a readable id
 
@@ -162,6 +169,20 @@ fields of the same shape. The same field changed in both places is a clash, and 
 either way. Deleting a shape deletes it from the later steps and `from=` slides that changed it too. After a save the
 slide must compile to exactly what Excalidraw saved, and the rest of the deck must still compile. The other slides
 the change reaches, such as later steps of a build-up, are listed.
+
+## Components in the editor
+
+The editor's Components tab shows each component with a picture, the slides it's on (click one to go there), and
+Place, Edit, Rename and Delete. Drag one onto the slide, or press Place. Select shapes and press Make component to turn
+them into one: they become a single `use` line where they were, looking exactly the same. Click a copy and it selects
+as one thing; double-click into it to change a part. The tab lists what that copy changes, with a reset for each and
+for all, and Detach turns it back into plain shapes. Edit opens the component itself, saying how many copies on how
+many slides change with it; what you change there goes into `styles.exd`. Deleting a component first asks whether its
+copies stay as plain shapes or go too.
+
+Find repeats suggests shapes that look alike across the deck: the same kind and size, on three or more slides. It shows
+each one and how it differs (its words, its colour), so you can untick any, name the component, and preview it. Making
+it checks that every slide still looks exactly as before, and nothing changes until you press Make. It's one undo.
 
 ## Converted decks
 

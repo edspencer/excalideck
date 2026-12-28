@@ -12,16 +12,22 @@
 // After applying, the slide is compiled again and compared with what Excalidraw saved. If anything would be lost,
 // the save stops and says what, and the deck is left as it was.
 import { fromExcalidraw, resolve, same, textSize, r2, isLine } from "./format.js";
-import { compileDeck, slideElements, parseRef, pictureAt } from "./compile.js";
+import { compileDeck, slideElements, parseRef, pictureAt, componentElements, componentSize } from "./compile.js";
 import { compareSlide } from "./convert.js";
 
 export const SLIDE_FRAME = "excalideck-slide";
+/** A component opened like a slide, to edit the component itself: "@component:<name>". */
+export const COMPONENT_REF = "@component:";
+export const componentRef = (name) => COMPONENT_REF + name;
+export const componentOfRef = (ref) => (typeof ref === "string" && ref.startsWith(COMPONENT_REF) ? ref.slice(COMPONENT_REF.length) : null);
 const clone = (x) => structuredClone(x);
 const READABLE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 /** Where a compiled slide lives in the deck: { kind: "picture"|"board"|"agenda", slug, step }. */
 function locate(deck, ref) {
   if (deck.board && ref === deck.board.slug) return { kind: "board", slug: ref, step: 1 };
+  const name = componentOfRef(ref);
+  if (name != null) { if (!deck.components.has(name)) throw new Error(`no component "${name}"`); return { kind: "component", name, slug: ref, step: 1 }; }
   const [slug, step] = parseRef(ref);
   if (!deck.pictures.has(slug)) throw new Error(`no slide "${ref}"`);
   return { kind: "picture", slug, step };
@@ -32,6 +38,7 @@ function stateOf(deck, loc) {
     const els = compileBoard(deck);
     return { elements: els, size: deck.size, title: deck.board.title };
   }
+  if (loc.kind === "component") return { elements: componentElements(deck, loc.name), size: componentSize(deck, loc.name), title: loc.name };
   const at = pictureAt(deck, loc.slug, loc.step);
   return { elements: at.elements, size: at.head.size ?? deck.size, title: at.head.title };
 }
@@ -201,7 +208,7 @@ export function saveSlide(deck, opened, savedElements, { current, prefer } = {})
   }
 
   const d = cloneDeck(target), styles = d.styles;
-  const pic = loc.kind === "board" ? d.board : d.pictures.get(loc.slug);
+  const pic = loc.kind === "board" ? d.board : loc.kind === "component" ? componentAsPicture(d, loc.name) : d.pictures.get(loc.slug);
   const stepOps = loc.kind === "board" ? null : loc.step > 1 ? pic.steps[loc.step - 2].ops : pic.from ? pic.items : null; // null: write lines in place
   const origin = opened.origin;
 
@@ -300,10 +307,13 @@ export function saveSlide(deck, opened, savedElements, { current, prefer } = {})
   let before, afterAll;
   try { before = compileDeck(target); afterAll = compileDeck(d); }
   catch (e) { report.conflicts.push(`the rest of the deck would break: ${e.message}`); return { deck: target, report, saved: false }; }
-  const sig = (sl) => JSON.stringify(sl.elements.map(({ part, inherited, ...e }) => e));
+  const sig = (sl) => JSON.stringify(sl.elements ? sl.elements.map(({ part, inherited, ...e }) => e) : sl.raw ?? sl); // an agenda slide is drawn from raw
   report.alsoChanges = afterAll.map((sl, i) => (sl.key !== ref && sig(sl) !== sig(before[i]) ? `${i + 1} ${sl.key}` : null)).filter(Boolean);
   return { deck: d, report, saved: true };
 }
+
+/** A component's lines, as a picture's: saving writes straight into them (the same array). */
+function componentAsPicture(d, name) { const c = d.components.get(name); return { items: c.items, steps: [], slug: componentRef(name) }; }
 
 export function cloneDeck(deck) {
   const d = { ...deck };
