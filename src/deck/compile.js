@@ -210,12 +210,30 @@ export function compileDeck(deck) {
       const [slug, step] = parseRef(entry.ref), at = pictureAt(deck, slug, step);
       const size = at.head.size ?? deck.size;
       s = { key: entry.ref, title: at.head.title ?? slug, tags: at.head.tags || "", w: size[0], h: size[1], view: null, elements: clone(at.elements) };
+      if (at.head.timing) applyTiming(s.elements, at.head.timing);
     }
     for (const e of s.elements) e.r ??= resolve(e, deck.styles);
     s.depth = entry.depth; s.series = entry.series ?? null;
     slides.push(s);
   }
   return slides;
+}
+
+/** A slide's or step's `timing` line as each listed shape's delay (ms from when its entrances begin). A shape listed
+ * by a component instance's id times all its parts; ids that aren't there are skipped. */
+export function applyTiming(elements, t) {
+  let at = 0, first = true;
+  for (const g of t.groups) {
+    let opens = true; // the first shape found in a group is a gap of `between` after the last group
+    for (const id of g) {
+      const hit = elements.filter((e) => e.id === id || e.id.startsWith(id + "."));
+      if (!hit.length) continue;
+      if (!first) at += opens ? t.between : t.within;
+      first = false; opens = false;
+      for (const e of hit) { e.p = { ...e.p, delay: Math.round(at * 1000) }; delete e.r; }
+    }
+  }
+  return elements;
 }
 
 /** One compiled slide as Excalidraw elements (no frame). `idOf` maps a format id to the Excalidraw id. */

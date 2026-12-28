@@ -138,6 +138,11 @@ function parsePictureFile(slug, text, deck) {
         if (!pic || pic.board) throw new Error("step before slide");
         const st = keep({ ...header(tk.slice(1)), ops: [] }, nb.take());
         pic.steps.push(st); cur = st.ops;
+      } else if (tk[0] === "timing") {
+        if (!pic || pic.board) throw new Error("timing belongs to a slide or a step");
+        const head = cur === pic.items ? pic : pic.steps.at(-1);
+        if (head.timing) throw new Error("one timing line per slide or step");
+        head.timing = keep(parseTiming(tk.slice(1)), nb.take());
       } else if (tk[0] === "visited" || tk[0] === "current") {
         if (!pic?.board) throw new Error(`${tk[0]} lines belong in the agenda's board`);
         pic.variants.push(keep({ state: tk[0], id: tk[1], f: parseTokens(tk.slice(2)) }, nb.take()));
@@ -150,6 +155,24 @@ function parsePictureFile(slug, text, deck) {
   if (!pic) throw new Error(`${file}: empty`);
   const tail = nb.take(); if (tail) pic.tail = tail;
 }
+
+/**
+ * `timing within=0.5 between=1 title | web api | a1`: the order things arrive on a slide or step, in groups (`|`),
+ * spaced `within` seconds apart in a group and `between` seconds from one group to the next. Stored once, here.
+ */
+export function parseTiming(tk) {
+  const t = { within: 0.5, between: 1, groups: [[]] };
+  for (const x of tk) {
+    let m;
+    if (x === "|") { if (t.groups.at(-1).length) t.groups.push([]); }
+    else if ((m = /^(within|between)=(\d*\.?\d+)$/.exec(x))) t[m[1]] = Number(m[2]);
+    else if (/^[^=\s"]+$/.test(x)) t.groups.at(-1).push(x);
+    else throw new Error(`don't understand "${x}" in timing`);
+  }
+  if (!t.groups.at(-1).length) t.groups.pop();
+  return t;
+}
+export const timingLine = (t) => `timing within=${t.within} between=${t.between}${t.groups.length ? " " + t.groups.map((g) => g.join(" ")).join(" | ") : ""}`;
 
 function parseManifest(text, deck) {
   const lines = linesOf(text), nb = notes();
@@ -268,9 +291,10 @@ export function printDeck(deck, notes = {}) {
   }
   for (const pic of [...deck.pictures.values(), ...(deck.board ? [deck.board] : [])]) {
     const l = [...(pic.pre || []), headerLine(pic.board ? "board" : "slide", pic)];
+    if (pic.timing) l.push(...(pic.timing.pre || []), timingLine(pic.timing));
     for (const it of pic.items) l.push(...(it.pre || []), printItem(it));
     for (const v of pic.variants || []) l.push(...(v.pre || []), `${v.state} ${v.id} ${changeTokens(v.f).join(" ")}`);
-    for (const st of pic.steps || []) { l.push(...(st.pre || [""]), headerLine("step", st)); for (const op of st.ops) l.push(...(op.pre || []), printItem(op)); }
+    for (const st of pic.steps || []) { l.push(...(st.pre || [""]), headerLine("step", st)); if (st.timing) l.push(...(st.timing.pre || []), timingLine(st.timing)); for (const op of st.ops) l.push(...(op.pre || []), printItem(op)); }
     l.push(...(pic.tail || []));
     out[`slides/${pic.slug}.exd`] = l.join("\n") + "\n";
   }

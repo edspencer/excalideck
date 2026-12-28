@@ -64,6 +64,10 @@ The excalideck settings go on the line too: `key=`, `order=`, `delay=`, `grid=`,
 frame tags go in `[…]` on the `slide` or `step` line, as in a frame name. Anything the line can't say is kept in a
 `{json}` block at the end, so converting never drops a field.
 
+`timing within=0.5 between=1 title | web api | a1`, just under a `slide` or `step` line, says the order things
+arrive in: groups split by `|`, shapes in a group `within` seconds apart, each group `between` seconds after the one
+before. The spacing is written once, there, not as a `delay=` on every shape (which still works, for one shape).
+
 A `step` is the slide before it plus changes: `+` adds a shape (`^api` puts it just above `api`), `~ id` changes some
 of its fields, and `-` removes it. `slide "Recap" from=flow:2` starts a new slide from another one's second step.
 
