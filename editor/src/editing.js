@@ -2,7 +2,7 @@
 import { openSlide, saveSlide, fromScene } from "../../src/deck/edit.js";
 import { saveScoped } from "../../src/deck/steps.js";
 import { slideElements } from "../../src/deck/compile.js";
-import { tagCopies, untagCopies, copyEdits, renameCanvas, keepInnerBindings } from "../../src/deck/components.js";
+import { tagCopies, untagCopies, copyEdits, renameCanvas, keepWhole } from "../../src/deck/components.js";
 
 /** The canvas without the marks that make a component's copy select as one (see components.js). */
 export const plainCanvas = (els) => untagCopies(els).elements;
@@ -66,16 +66,16 @@ export function differs(canvas, opened) {
 export function computeSave({ base, opened, canvas, scope, current, prefer }) {
   const { elements: clean, tags } = untagCopies(forSaving(canvas, opened));
   // a copy moved, resized, pasted or duplicated: that's its `use` line (on both sides of a merge), then the rest as usual
-  let b = base, op = opened, els = clean, cur = current, copies = false;
+  let b = base, op = opened, els = clean, cur = current, copies = false, ids = new Map();
   if (tags.size) {
     const ce = copyEdits(base, opened, clean, tags);
     if (ce.moved || ce.pasted) {
-      b = ce.apply(base); op = openSlide(b, opened.ref); els = keepInnerBindings(renameCanvas(clean, ce.ids), op, ce.whole()); copies = true;
+      b = ce.apply(base); op = openSlide(b, opened.ref); els = keepWhole(renameCanvas(clean, ce.ids), op, ce.whole()); copies = true; ids = ce.ids;
       if (current) try { cur = ce.apply(current); } catch { /* gone on disk: the merge says so */ }
     }
   }
   const r = cur ? saveSlide(b, op, els, { current: cur, prefer }) : saveScoped(b, op, els, scope);
-  if (copies && r.report) r.report.copies = true;
+  if (copies && r.report) { r.report.copies = true; r.report.renamed = { ...Object.fromEntries(ids), ...(r.report.renamed || {}) }; }
   return r;
 }
 

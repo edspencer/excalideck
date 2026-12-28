@@ -159,3 +159,47 @@ test("find repeats, and make the ticked ones copies without changing a thing", (
   assert.match(text(r.deck)["slides/first.exd"], /^rect other /m, "unticked: left alone");
   assert.equal(printDeck(d)["slides/third.exd"], text(DECK())["slides/third.exd"], "the deck it was given is untouched");
 });
+
+test("a copy moved or resized whole on the canvas: only its use line changes, even when Excalidraw rebinds arrows and scales text", async () => {
+  const { openScene, computeSave } = await import("../editor/src/editing.js");
+  const d0 = parseDeck(files({
+    "deck.exd": "\nexcalideck 1\nsize 1600x900\nbackground #ffffff\n\nflow\n",
+    "slides/flow.exd": `
+slide "Flow"
+use pair p 100,100
+`,
+    "styles.exd": `
+component pair 600x100
+  rect a "One" 0,0 200x100
+  rect b "Two" 400,0 200x100
+  arrow ab 200,50 pts=200,0 from=a to=b
+`,
+  }));
+  const sc = openScene(d0, "flow"), mine = (e) => e.customData?.excalideck?.use;
+  const rebind = (e) => (e.startBinding ? { ...e, startBinding: { ...e.startBinding, gap: 1 }, endBinding: { ...e.endBinding, gap: 1 } } : e);
+  const save = (canvas) => { const r = computeSave({ base: d0, opened: sc.opened, canvas, scope: "later" }); assert.ok(r.saved, JSON.stringify(r.report.conflicts)); return text(r.deck)["slides/flow.exd"]; };
+  // moved: Excalidraw also rebinds the arrow
+  assert.match(save(sc.elements.map((e) => (mine(e) ? rebind({ ...e, x: e.x + 50, y: e.y + 20 }) : e))), /^use pair p 150,120$/m);
+  // resized to half from the top left: positions, sizes and the arrow's points halve, and Excalidraw shrinks the text
+  const half = (e) => ({ ...e, x: 100 + (e.x - 100) / 2, y: 100 + (e.y - 100) / 2, width: e.width / 2, height: e.height / 2,
+    ...(e.points ? { points: e.points.map(([x, y]) => [x / 2, y / 2]) } : {}), ...(e.fontSize ? { fontSize: e.fontSize / 2 } : {}) });
+  const t = save(sc.elements.map((e) => (mine(e) ? rebind(half(e)) : e)));
+  assert.match(t, /^use pair p 100,100 300x50$/m, "a size, and nothing else");
+  // the arrow scales with it, so it still meets both boxes
+  const S = compileDeck(parseDeck({ ...printDeck(d0), "slides/flow.exd": t }));
+  const ab = S[0].elements.find((e) => e.id === "p.ab");
+  assert.equal(ab.x, 200); assert.equal(ab.p.pts, "100,0");
+});
+
+test("saving a slide in a deck whose agenda Excalideck draws", async () => {
+  const { openScene, computeSave } = await import("../editor/src/editing.js");
+  const d0 = parseDeck(files({
+    "deck.exd": "\nexcalideck 1\nsize 1600x900\nbackground #ffffff\n\nagenda spotlight \"Plan\"\n  walk\n  section s1 \"One\"\n  section s2 \"Two\"\n\nsection s1\n  a\nsection s2\n  b\n",
+    "slides/a.exd": "\nslide \"A\"\nrect x \"X\" 100,100 200x100\n",
+    "slides/b.exd": "\nslide \"B\"\nrect y \"Y\" 100,100 200x100\n",
+  }));
+  const sc = openScene(d0, "a");
+  const r = computeSave({ base: d0, opened: sc.opened, canvas: sc.elements.map((e) => (e.id === "x" ? { ...e, x: 300 } : e)), scope: "later" });
+  assert.ok(r.saved, JSON.stringify(r.report.conflicts));
+  assert.match(text(r.deck)["slides/a.exd"], /^rect x "X" 300,100 200x100$/m);
+});

@@ -433,7 +433,9 @@ body:has(.splitter.active) iframe, body:has(.splitter.active) .excalidraw { poin
 
 /* components (M4) */
 .banner.orig-banner { position: static; border: 0; border-bottom: 1.5px solid var(--pink); border-radius: 0; box-shadow: none; background: var(--pink-light); }
-.banner.orig-banner > span { color: var(--ink); display: flex; align-items: center; gap: 6px; }
+.banner.orig-banner > span { color: var(--ink); display: block; line-height: 1.4; }
+.banner.orig-banner > span > svg { display: inline-block; vertical-align: -3px; margin-right: 6px; }
+.banner.orig-banner b { color: var(--pink); }
 .banner.orig-banner svg { color: var(--pink); flex: none; }
 .comps-pane .selcard .hint { margin: 6px 0 0; }
 .overs { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 3px; font-size: 12.5px; }
@@ -442,7 +444,7 @@ body:has(.splitter.active) iframe, body:has(.splitter.active) .excalidraw { poin
 .makebox.idle .hint { margin: 6px 0 0; }
 .comp .acts { grid-column: 1 / -1; }
 .comp .where { display: flex; flex-wrap: wrap; gap: 2px 8px; margin-top: 2px; }
-.comp .where .lnk { font-size: 12px; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.comp .where .lnk { font-size: 12px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .comp .rename { font-size: 13px; }
 .repeats-btn { margin-top: 14px; width: 100%; justify-content: center; }
 .repeats-btn svg { color: var(--pink); }

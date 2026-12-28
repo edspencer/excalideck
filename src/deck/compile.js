@@ -32,6 +32,7 @@ export function expandUse(u, deck, over = u.over, hide = u.hide, depth = 0, root
       }
       for (const h of hide) if (h.startsWith(it.id + ".")) myHide.push(h.slice(it.id.length + 1));
       const inner = { ...it, id: `${u.id}.${it.id}`, x: u.x + it.x * sx, y: u.y + it.y * sy };
+      if (sx !== 1 || sy !== 1) { const [iw, ih] = componentSize(deck, it.comp); inner.w = (it.w ?? iw) * sx; inner.h = (it.h ?? ih) * sy; } // a resized copy resizes what's in it
       out.push(...expandUse(inner, deck, mine, myHide, depth + 1, { ...root, prefix: `${root.prefix}${it.id}.` }));
       continue;
     }
@@ -39,6 +40,7 @@ export function expandUse(u, deck, over = u.over, hide = u.hide, depth = 0, root
     el.id = `${u.id}.${it.id}`;
     el.x = u.x + it.x * sx; el.y = u.y + it.y * sy;
     if (el.w != null) { el.w *= sx; el.h *= sy; }
+    if (sx !== 1 || sy !== 1) for (const k of ["pts", "p0"]) if (el.p[k] != null) el.p[k] = scalePts(el.p[k], sx, sy); // and its lines and arrows
     for (const k of ["from", "to"]) if (el.p[k]) el.p[k] = ren(el.p[k]);
     el.part = { instance: root.id, comp: root.comp, path: root.prefix + it.id };
     if (over[it.id]) applyFields(el, overrideFields(over[it.id]));
@@ -46,6 +48,9 @@ export function expandUse(u, deck, over = u.over, hide = u.hide, depth = 0, root
   }
   return out;
 }
+
+const rd = (v) => Math.round(v * 100) / 100;
+function scalePts(pts, sx, sy) { return String(pts).split(";").filter(Boolean).map((q) => { const [x, y] = q.split(",").map(Number); return `${rd(x * sx)},${rd(y * sy)}`; }).join(";"); }
 
 export function applyFields(el, f) {
   for (const k of ["text", "style", "x", "y", "w", "h", "extras", "lextras"]) if (f[k] !== undefined) el[k] = f[k];

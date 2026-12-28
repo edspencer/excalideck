@@ -393,14 +393,20 @@ export function copyEdits(deck, opened, elements, tags) {
   const whole = () => new Set([...moves.map((m) => m.i), ...plan.map((x) => x.id).filter(Boolean)]);
   return { apply, ids, moved: moves.length, pasted: plan.length, whole };
 }
-/** Arrows inside a copy that moved whole keep the bindings the component gives them (`opened`: after the move). */
-export function keepInnerBindings(elements, opened, whole) {
+/**
+ * A copy moved or resized whole: its parts take their places and sizes from the copy's new `use` line (`opened`,
+ * after the move), not from Excalidraw, which also rebinds arrows and scales text as it goes. A colour or a word
+ * changed at the same time is still an override.
+ */
+const WHOLE_KEYS = ["x", "y", "width", "height", "points", "fontSize", "lineHeight", "startBinding", "endBinding", "lastCommittedPoint", "baseline"];
+export function keepWhole(elements, opened, whole) {
   if (!whole.size) return elements;
   const was = new Map(opened.elements.map((e) => [e.id, e])), inst = (id) => String(id).split(".")[0];
   return elements.map((e) => {
-    if (e.type !== "arrow" || !whole.has(inst(e.id)) || !was.has(e.id)) return e;
-    const o = was.get(e.id), out = { ...e };
-    for (const k of ["startBinding", "endBinding"]) if (e[k] && o[k] && e[k].elementId === o[k].elementId) out[k] = o[k];
+    const o = was.get(e.id);
+    if (!o || !whole.has(inst(e.id)) || o.type !== e.type) return e;
+    const out = { ...e };
+    for (const k of WHOLE_KEYS) if (k in o) out[k] = o[k]; else delete out[k];
     return out;
   });
 }
