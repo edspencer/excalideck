@@ -113,12 +113,18 @@ export function writeImage(dir, name, buf) {
   return { ok: true, name };
 }
 
+/** The deck's files' and images' hashes, without the text: enough to tell what changed. */
+export function signature(dir) {
+  const { files, images } = readAll(dir);
+  return { files: Object.fromEntries(Object.entries(files).map(([p, f]) => [p, f.hash])), images };
+}
+
 /**
- * Call `onChange(signature)` whenever the deck's files change, from anyone. The signature is the files' and images'
- * hashes, so a caller can tell what changed (and ignore its own writes). Returns a function that stops watching.
+ * Call `onChange(signature)` whenever the deck's files change, from anyone, so a caller can tell what changed (and
+ * ignore its own writes). Returns a function that stops watching.
  */
 export function watchDeck(dir, onChange, { poll = 1500 } = {}) {
-  const sig = () => { const { files, images } = readAll(dir); return { files: Object.fromEntries(Object.entries(files).map(([p, f]) => [p, f.hash])), images }; };
+  const sig = () => signature(dir);
   let last = JSON.stringify(sig()), timer = null;
   const look = () => {
     timer = null;

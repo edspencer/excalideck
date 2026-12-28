@@ -1,6 +1,7 @@
 const S = (p, vb = "0 0 16 16") => <svg viewBox={vb} aria-hidden="true">{p}</svg>;
 const st = { fill: "none", stroke: "currentColor", strokeWidth: 1.4, strokeLinecap: "round", strokeLinejoin: "round" };
 export const I = {
+  back: S(<path d="M10 3 5 8l5 5" {...st} strokeWidth={1.7} />),
   outline: S(<path d="M2 3.5h9M5 8h9M5 12.5h9" {...st} strokeWidth={1.5} />),
   filmstrip: S(<g {...st}><rect x="3" y="1.5" width="10" height="5.5" rx="1" /><rect x="3" y="9" width="10" height="5.5" rx="1" /></g>),
   strips: S(<g {...st} strokeWidth={1.3}><rect x="1.5" y="2.5" width="5" height="3.5" rx=".8" /><rect x="1.5" y="10" width="3.2" height="3" rx=".6" /><rect x="6.4" y="10" width="3.2" height="3" rx=".6" /><rect x="11.3" y="10" width="3.2" height="3" rx=".6" /><path d="M8.5 4.25h6" /></g>),

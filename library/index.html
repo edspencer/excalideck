@@ -27,6 +27,7 @@
     .btn {
       border: 1px solid var(--line); background: #fff; color: var(--text); border-radius: 8px; height: 30px; min-width: 30px;
       padding: 0 8px; cursor: pointer; font: inherit; font-size: 13px; display: inline-grid; place-items: center;
+      text-decoration: none; box-sizing: border-box;
     }
     .btn:hover { background: var(--hover); border-color: var(--primary-light); }
     .btn[disabled] { opacity: .45; cursor: default; background: #fff; }
@@ -148,7 +149,7 @@
     <section class="page" id="overview">
       <header>
         <button class="title" id="deck" title="Choose another deck"><span></span><svg viewBox="0 0 12 12"><path d="M3 4.5 L6 7.5 L9 4.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-        <button class="btn" id="edit" title="Edit this deck in the slide editor (opens a new tab)" disabled>Edit</button>
+        <a class="btn" id="edit" title="Edit this deck in the slide editor">Edit</a>
         <button class="btn" id="present" title="Present this deck on its own, full window (opens a new tab)" disabled>▶</button>
         <button class="btn close" title="Hide the sidebar (\)">›</button>
       </header>

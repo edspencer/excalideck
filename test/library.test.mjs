@@ -153,14 +153,9 @@ test("a deck folder is one deck: listed, served compiled, opened in the editor; 
     try {
       const scene = await (await fetch(`${l.base}/deck/talks/demo.deck`)).json();
       assert.ok(scene.elements.some((e) => e.type === "frame"), "compiled to slides");
-      const post = (id, headers = { "x-excalideck": "1" }) => fetch(`${l.base}/api/edit/${id}`, { method: "POST", headers });
-      assert.equal((await post("talks/demo.deck", {})).status, 403, "only the library's own page");
-      assert.equal((await post("talks/plain")).status, 404);
-      const { url } = await (await post("talks/demo.deck")).json();
-      assert.match(url, /^http:\/\/127\.0\.0\.1:\d+\/editor\/$/);
-      assert.equal((await (await post("talks/demo.deck")).json()).url, url, "one editor per deck");
-      const deck = await (await fetch(new URL("/api/deck", url))).json();
-      assert.ok(deck.files["slides/first.exd"].text.includes("Hello"));
+      const deck = await (await fetch(`${l.base}/api/deck/talks/demo.deck`)).json();
+      assert.ok(deck.files["slides/first.exd"].text.includes("Hello"), "the editor reads it from the same address");
+      assert.equal((await fetch(`${l.base}/api/deck/talks/plain`)).status, 404);
     } finally { await l.close(); }
   } finally { rmSync(dir, { recursive: true, force: true }); rmSync(home, { recursive: true, force: true }); }
 });

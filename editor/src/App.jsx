@@ -29,10 +29,12 @@ const NAV = { def: 292, min: 200, max: 480 }, INSP = { def: 316, min: 264, max: 
 const versum = (els) => els.reduce((s, e) => s + e.version, els.length * 1e6);
 const busyCanvas = (as) => !!(as.editingTextElement || as.newElement || as.multiElement || as.resizingElement || as.selectionElement || as.isResizing || as.isRotating);
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
-const STORE = (name) => `excalideck.unsaved.${name}`;
+const STORE = (key) => `excalideck.unsaved.${key}`;
+const DECK = new URLSearchParams(location.search).get("deck") ?? ""; // the deck's id in the library
+const LIBRARY = `/library/?deck=${encodeURIComponent(DECK)}`;
 
 export default function App() {
-  const S = useRef(null); if (!S.current) S.current = new Session();
+  const S = useRef(null); if (!S.current) S.current = new Session(DECK);
   const session = S.current;
   const [phase, setPhase] = useState("loading");
   const [offer, setOffer] = useState(null);
@@ -88,10 +90,11 @@ export default function App() {
   useEffect(() => {
     session.load().then((r) => {
       if (r.convert) { setOffer(r.convert); setPhase("convert"); return; }
+      document.title = `${session.name.replace(/\.deck$/, "")} · Excalideck editor`;
       session.listen();
       setPhase("ready");
-      const kept = localStorage.getItem(STORE(session.name));
-      if (kept) try { setRecovery(JSON.parse(kept)); } catch { localStorage.removeItem(STORE(session.name)); }
+      const kept = localStorage.getItem(STORE(session.key));
+      if (kept) try { setRecovery(JSON.parse(kept)); } catch { localStorage.removeItem(STORE(session.key)); }
       const first = session.deck.order.findIndex((e) => e.ref);
       const [slug, step] = parseRef(session.deck.order[first]?.ref ?? [...session.deck.pictures.keys()][0]);
       setCur({ kind: "slide", slug, step });
@@ -100,9 +103,15 @@ export default function App() {
   }, []);
   async function convertNow() {
     setPhase("loading");
-    const r = await fetch("/api/convert", { method: "POST", headers: { "x-excalideck": "1" } });
-    if (!r.ok) { setPhase("convert"); say(`Couldn't convert it: ${(await r.json()).error}`, null, "bad"); return; }
-    location.reload();
+    try { location.replace(`/editor/?deck=${encodeURIComponent(await session.convert())}`); } // the new folder has an id of its own
+    catch (e) { setPhase("convert"); setOffer((o) => ({ ...o, error: e.message })); }
+  }
+  /** Back to the library, saving first. What can't be saved is asked about by the browser as the page goes. */
+  async function toLibrary(ev) {
+    if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.button) return; // a new tab: this one stays
+    ev.preventDefault();
+    await flush();
+    location.href = LIBRARY;
   }
 
   // ── which slide is open, and its scene ──
@@ -240,7 +249,7 @@ export default function App() {
       load({ inPlace: true, select: mapSel(a.getAppState().selectedElementIds, renamed) });
       Object.assign(ed.current, { base: keep.base, baseText: keep.baseText, basePrint: keep.basePrint, opened: keep.opened }); // the chip still covers the whole visit
     } else { e.synced = v0; e.dirty = changedMeanwhile; }
-    if (!ed.current.dirty) { setStatus({ kind: "saved" }); localStorage.removeItem(STORE(session.name)); }
+    if (!ed.current.dirty) { setStatus({ kind: "saved" }); localStorage.removeItem(STORE(session.key)); }
     else schedule();
     if (res.report.alsoChanges?.length && !three) e.also = res.report.alsoChanges;
     bump();
@@ -251,7 +260,7 @@ export default function App() {
     if (!now && Date.now() - unsavedT.current < 800) return;
     unsavedT.current = Date.now();
     const e = ed.current; if (!e || e.readOnly) return;
-    try { localStorage.setItem(STORE(session.name), JSON.stringify({ ref: e.ref, at: Date.now(), opened: e.lastOpened, canvas: els.filter((x) => x.id !== PAGE && !x.isDeleted) })); } catch { /* full: the server copy is what counts */ }
+    try { localStorage.setItem(STORE(session.key), JSON.stringify({ ref: e.ref, at: Date.now(), opened: e.lastOpened, canvas: els.filter((x) => x.id !== PAGE && !x.isDeleted) })); } catch { /* full: the server copy is what counts */ }
   }
 
   // The white page is the slide's edge: if it's been unlocked, moved or deleted, put it back.
@@ -306,14 +315,14 @@ export default function App() {
     const title = `${d.pictures.get(c.slug)?.title ?? c.slug} (my version)`;
     clearTimeout(timer.current); e.dirty = false; e.external = false; setClash(null);
     const r = await change("copy my version to a new slide", (x, find) => slideFrom(x, { at: find(row)?.end ?? x.order.length, depth: row ? row.level : 0, title, elements: els, seeds: d.seeds.get(refOf(c.slug, c.step)), size: d.pictures.get(c.slug)?.size }), (r) => at(r.ref));
-    if (r) { setStatus({ kind: "saved" }); localStorage.removeItem(STORE(session.name)); say(`Your version is on a new slide, “${title}”. The slide you were on is as the files have it.`, ["Undo", () => undoRedo("undo")]); }
+    if (r) { setStatus({ kind: "saved" }); localStorage.removeItem(STORE(session.key)); say(`Your version is on a new slide, “${title}”. The slide you were on is as the files have it.`, ["Undo", () => undoRedo("undo")]); }
     else { e.dirty = true; setStatus({ kind: "clash", text: "Not saved" }); }
   }
   /** Drop what couldn't be saved: back to the files. */
   function dropMine() {
     setClash(null); clearTimeout(timer.current);
     if (ed.current) { ed.current.dirty = false; ed.current.external = false; }
-    load({ inPlace: true }); setStatus({ kind: "saved" }); localStorage.removeItem(STORE(session.name));
+    load({ inPlace: true }); setStatus({ kind: "saved" }); localStorage.removeItem(STORE(session.key));
   }
 
   // ── undo and redo: writes of the files' earlier text ──
@@ -604,9 +613,8 @@ export default function App() {
     if (!ext) { say("Pick a PNG, JPEG, GIF or WebP picture", null, "bad"); return null; }
     const stem = String(base).toLowerCase().normalize("NFKD").replace(/[^a-z0-9_-]+/g, "-").replace(/^[-_]+|-+$/g, "").slice(0, 60) || "card";
     let name = `${stem}.${ext}`, k = 2; while (session.deck.images.has(name)) name = `${stem}-${k++}.${ext}`;
-    const r = await fetch(`/api/images/${encodeURIComponent(name)}`, { method: "PUT", headers: { "x-excalideck": "1", "content-type": file.type }, body: file });
-    if (!r.ok) { say(`Couldn't add the picture: ${(await r.json().catch(() => ({}))).error ?? r.status}`, null, "bad"); return null; }
-    await session.sync(); bump();
+    try { await session.addImage(name, file); } catch (e) { say(`Couldn't add the picture: ${e.message}`, null, "bad"); return null; }
+    bump();
     return name;
   }
   /** Move a section and its slides before or after another one (the agenda page's drag and arrows). */
@@ -763,14 +771,15 @@ export default function App() {
   const room = (other) => () => innerWidth - other - CANVAS_MIN;
 
   if (phase === "loading") return <div className="loading">Opening the deck…</div>;
-  if (phase === "error") return <div className="loading">Couldn't open the deck: {status.text}</div>;
+  if (phase === "error") return <div className="loading"><p>Couldn't open the deck: {status.text}. <a href="/library/">Back to the library</a></p></div>;
   if (phase === "convert") return (
     <div className="convert">
       <div className="dialog" role="dialog" aria-labelledby="cv-h">
         <h3 id="cv-h">Convert {offer.file} into a deck folder?</h3>
         <p className="hint">The editor works on a deck folder: a small text file per slide, which you and an AI agent can both edit. It goes beside the file, as <b>{offer.target}/</b>. {offer.exists ? "It's there already, from an earlier conversion: it opens as it is." : "Every number and every shape's wobble is kept, so it looks and moves the same."}</p>
         <p className="hint"><b>{offer.file}</b> itself isn't changed.</p>
-        <div className="acts"><button className="btn primary" autoFocus onClick={convertNow}>{offer.exists ? `Open ${offer.target}` : "Convert and edit"}</button></div>
+        {offer.error && <p className="hint" role="alert">Couldn't convert it: {offer.error}</p>}
+        <div className="acts"><a className="btn" href={LIBRARY}>Back to the library</a><button className="btn primary" autoFocus onClick={convertNow}>{offer.exists ? `Open ${offer.target}` : "Convert and edit"}</button></div>
       </div>
     </div>);
 
@@ -783,7 +792,7 @@ export default function App() {
     <div className={`app${cur?.kind === "component" ? " is-original" : ""}${inspector ? "" : " no-insp"}${floatInsp ? " float-insp" : ""}${inspector && slot ? " dock-style" : phone ? "" : " hide-style"}`}
       style={{ "--nav": `${navShown}px`, "--insp": `${insp}px`, "--inspcol": `${floatInsp ? 0 : insp}px`, ...(slot ? { "--st-top": `${slot.top}px`, "--st-h": `${slot.h}px` } : {}) }}>
       <header className="top">
-        <div className="deckcell"><span className="deckname" title={`Editing the deck folder ${session.name}`}>{deck?.title || session.name.replace(/\.deck$/, "")}</span></div>
+        <div className="deckcell"><a className="btn icon ghost" href={LIBRARY} onClick={toLibrary} title="Back to the library" aria-label="Back to the library">{I.back}</a><span className="deckname" title={`Editing the deck folder ${session.name}`}>{deck?.title || session.name.replace(/\.deck$/, "")}</span></div>
         <div className="crumbs">{crumbs.map((t, i) => <span key={i} className={i === crumbs.length - 1 ? "last" : ""}>{t}</span>)}</div>
         <div className="hdr-toast" aria-live="polite">{toast && <div key={toast.id} className={`toast ${toast.kind}`} title={toast.text}>{toast.kind === "agent" && <span className="agent-dot" />}<span className="tx">{toast.text}</span>{toast.action && <button onClick={() => { toast.action[1](); setToastRaw(null); }}>{toast.action[0]}</button>}</div>}</div>
         <Status status={status} />
@@ -804,7 +813,7 @@ export default function App() {
         {recovery && <div className="banner warn">
           <span>Work on “{session.deck?.pictures.get(parseRef(recovery.ref)[0])?.title ?? recovery.ref}” from {new Date(recovery.at).toLocaleTimeString()} wasn't saved before the editor closed.</span>
           <button className="btn sm" onClick={() => restore(recovery)}>Restore it</button>
-          <button className="btn sm ghost" onClick={() => { localStorage.removeItem(STORE(session.name)); setRecovery(null); }}>Discard</button>
+          <button className="btn sm ghost" onClick={() => { localStorage.removeItem(STORE(session.key)); setRecovery(null); }}>Discard</button>
         </div>}
         {session.error && <div className="banner bad"><span>The deck's files don't read right now (someone may be half-way through editing them), so saving is paused. Your work stays here. <code>{session.error}</code></span></div>}
         {clash && <div className="banner clash" role="alert">
@@ -936,7 +945,7 @@ function Present({ frame, onEnd }) {
   useEffect(() => { const on = (e) => { if (e.key === "Escape") end(); }; addEventListener("keydown", on); return () => removeEventListener("keydown", on); }, []);
   return (
     <div className="present">
-      <iframe ref={ref} src={`/player/index.html?file=${encodeURIComponent("/deck.excalidraw")}&frame=${frame}`} onLoad={onLoad} title="Presenting" />
+      <iframe ref={ref} src={`/player/index.html?deck=${encodeURIComponent(DECK)}&frame=${frame}`} onLoad={onLoad} title="Presenting" />
       <div className={`present-hint${hint ? "" : " gone"}`}>Presenting. <kbd>Esc</kbd> goes back to editing where you stopped.</div>
     </div>
   );

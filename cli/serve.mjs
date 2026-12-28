@@ -17,10 +17,11 @@ export function openBrowser(url) {
 /**
  * Starts the server and keeps running. Resolves with an exit code if it ends there (a port in use), or undefined
  * once it's serving.
- * @param {object} o  deckFile, port, open, quiet, out, note (an extra stderr line, e.g. from `dev`)
+ * @param {object} o  deckFile, or library (and editing, the id of the deck to open in the editor), port, open, quiet, out, note (an extra stderr line, e.g. from `dev`)
  */
 export async function serveDeck(o) {
-  const { server } = createServer({ root: ROOT, version: VERSION, deckFile: o.deckFile, library: o.library, editor: o.editor, watch: true });
+  const { server } = createServer({ root: ROOT, version: VERSION, deckFile: o.deckFile, library: o.library, editing: o.editing, watch: true,
+    log: (m) => process.stderr.write(`${NAME}: ${m}\n`) });
   let listening;
   try {
     listening = await listen(server, o.port);
@@ -28,7 +29,7 @@ export async function serveDeck(o) {
     if (err.code !== "EADDRINUSE") throw err;
     return o.out.error(`port ${o.port} is in use: is excalideck already running? (try --port)`);
   }
-  const { base, port } = listening, url = o.editor ? `${base}/editor/` : listening.url;
+  const { base, port } = listening, url = o.editing ? `${base}/editor/?deck=${encodeURIComponent(o.editing)}` : o.library ? `${base}/library/` : listening.url;
 
   // SPEC §4: how `excalideck busy` finds this instance. 0600, written once it's listening, removed on a clean stop.
   // Not being able to write it doesn't stop it serving.
@@ -46,9 +47,9 @@ export async function serveDeck(o) {
     const rel = o.deckFile && relative(process.cwd(), o.deckFile);
     const where = o.label ?? (rel && !rel.startsWith("..") ? rel : o.deckFile);
     process.stdout.write([
-      o.editor ? `  editing ${where}` : o.library ? `  library of ${where}` : `  presenting ${where}`,
+      o.editing ? `  editing ${where}` : o.library ? `  library of ${where}` : `  presenting ${where}`,
       `  listening on ${HOST}:${port} (this machine only)`,
-      o.editor ? `  open ${url}` : "  → next · ← back · O overview · R replay · T/A other transitions · F full screen · ? keys",
+      o.editing ? `  open ${url}` : "  → next · ← back · O overview · R replay · T/A other transitions · F full screen · ? keys",
       "",
     ].join("\n"));
     if (o.note) process.stderr.write(`${o.note}\n`);
@@ -59,7 +60,6 @@ export async function serveDeck(o) {
   const stop = () => {
     if (stopping) process.exit(EXIT.OK);
     stopping = true;
-    o.editor?.close();
     server.close(() => { process.exitCode = EXIT.OK; });
     setTimeout(() => process.exit(EXIT.OK), 2000).unref();
   };

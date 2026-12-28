@@ -17,7 +17,7 @@ excalideck library -o
 Click the deck's name at the top of the sidebar to get to the chooser, then click a deck to present it on the left.
 It's the same player as `serve`, with the same keys and the same live reload. The page's link,
 `/library/?deck=<id>`, opens that deck again. **▶** presents it on its own, full window, with no sidebar,
-and **Edit** opens it in the [slide editor](/editor/) in a new tab.
+and **Edit** opens it in the [slide editor](/editor/), in the same tab.
 <kbd>\\</kbd> shows or hides the sidebar, and <kbd>/</kbd> finds a deck by name.
 
 ## The overview
@@ -95,11 +95,18 @@ A running library reads the config on every request, so a change shows up in the
 | `decks [--json]` | list the library, with each deck's id |
 
 The server only hands out decks the library names: a listed deck, or an `.excalidraw` file or deck folder inside a
-listed folder. **Edit** starts an editor for that one deck on a free port, on this machine only.
-Like `serve`, it listens on 127.0.0.1 only.
+listed folder. Like `serve`, it listens on 127.0.0.1 only.
+
+The library, the editor and the player are pages at one address, and each names its deck in the link:
+`/library/?deck=<id>`, `/editor/?deck=<id>` and `/player/?deck=<id>`. They work through a local proxy too, at any name
+under `.localhost`, such as `https://excalideck.localhost`. Any other name is refused, so a website can't point its
+own name at your machine to read your decks.
 
 ## Editing
 
 **Edit** opens the deck in the [slide editor](/editor/). A deck folder opens as it is. A `.excalidraw` file is offered a
-conversion to a deck folder beside it first, and that folder then shows up in the library too. The editors stop when
-the library does.
+conversion to a deck folder beside it first, and that folder then shows up in the library too. If the file was listed
+on its own, the folder is added to the config beside it.
+
+The arrow at the top left of the editor saves and goes back to the library, on the same deck. <kbd>Cmd</kbd>-click
+**Edit** to open the editor in a new tab.

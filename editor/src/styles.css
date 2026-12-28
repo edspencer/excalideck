@@ -286,7 +286,10 @@ input[type=number]:focus, .fld input:focus, .ag-row input:focus { border-color: 
 .btn.danger:hover { background: #fff5f5; }
 
 /* ── the editor's own ── */
-.deckcell { width: calc(var(--nav) - 12px); min-width: 0; overflow: hidden; }
+.deckcell { width: calc(var(--nav) - 12px); min-width: 0; display: flex; align-items: center; gap: 2px; }
+.deckcell .btn { flex: none; color: inherit; }
+.deckcell .deckname { min-width: 0; }
+a.btn { text-decoration: none; color: inherit; box-sizing: border-box; }
 .deckname { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: default; }
 .deckname:hover { background: none; }
 .ur { display: flex; gap: 2px; }

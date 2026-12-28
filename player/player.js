@@ -832,7 +832,8 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
   addEventListener("drop", (e) => { e.preventDefault(); document.body.classList.remove("dragging"); const f = e.dataTransfer.files[0]; if (f) loadFile(f); });
 
   resize();
-  const src = params.get("file") || "../examples/snapline/snapline.excalidraw";
+  // ?deck=<id> is a deck in the library; ?file=<url> is any .excalidraw this page can fetch
+  const src = params.get("file") || (params.get("deck") && `/deck/${params.get("deck").split("/").map(encodeURIComponent).join("/")}`) || "../examples/snapline/snapline.excalidraw";
   let lastText = "";
   const title = (() => { const last = src.split("/").pop(); try { return decodeURIComponent(last); } catch { return last; } })();
   const fetchDeck = () => fetch(src, { cache: "no-store" }).then((r) => { if (!r.ok) throw new Error(r.status); return r.text(); });

@@ -6,8 +6,9 @@ import { mkdtempSync, rmSync, writeFileSync, readFileSync, mkdirSync, existsSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { hashOf, readAll, recover, watchDeck, writeFiles, isDeckText, writeImage } from "../cli/deck-store.mjs";
-import { createEditor, convertTarget } from "../cli/edit.mjs";
-import { createServer, listen } from "../cli/server.mjs";
+import { request } from "node:http";
+import { convertTarget } from "../cli/edit.mjs";
+import { createServer, isLocalHost, listen } from "../cli/server.mjs";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -86,22 +87,80 @@ test("every change to the folder is reported, with each file's hash", async () =
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test("the edit server: files over HTTP, compare-and-swap, only for this machine's pages", async () => {
-  const dir = deckDir();
-  const editor = createEditor({ start: dir, version: "test" });
-  const { server } = createServer({ root: ROOT, version: "test", editor });
+/** A library server on `library`, and a fetch for its paths. */
+async function serve(library, more = {}) {
+  const { server } = createServer({ root: ROOT, version: "test", library, ...more });
   const l = await listen(server, 0);
+  return { ...l, get: (p, init) => fetch(`${l.base}${p}`, { redirect: "manual", ...init }) };
+}
+const OURS = { "x-excalideck": "1" };
+/** Any Host header: fetch won't send one of its own. */
+const asHost = (l, path, host, method = "GET", headers = {}) => new Promise((ok, fail) => {
+  const r = request({ host: "127.0.0.1", port: l.port, path, method, headers: { host, ...headers } }, (res) => { res.resume(); ok(res.statusCode); });
+  r.on("error", fail); r.end();
+});
+
+test("the editor's routes: each names its deck, compare-and-swap, only for this machine's pages", async () => {
+  const dir = deckDir(), other = deckDir();
+  const l = await serve({ config: { folders: [], decks: [{ path: dir, name: "a" }, { path: other, name: "b" }] } });
   try {
-    const deck = await (await fetch(`${l.base}/api/deck`)).json();
+    const deck = await (await l.get("/api/deck/a")).json();
     assert.equal(deck.files["slides/one.exd"].text, 'slide "One"\ntext t "Hello" 64,44\n');
-    const put = (writes, headers = { "x-excalideck": "1" }) => fetch(`${l.base}/api/files`, { method: "PUT", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify({ writes }) });
-    assert.equal((await put({ "slides/one.exd": { base: deck.files["slides/one.exd"].hash, text: "x" } }, {})).status, 403, "a page elsewhere can't write");
-    const r = await put({ "slides/one.exd": { base: deck.files["slides/one.exd"].hash, text: 'slide "One"\ntext t "Yo" 64,44\n' } });
-    assert.equal(r.status, 200);
-    assert.equal((await put({ "slides/one.exd": { base: deck.files["slides/one.exd"].hash, text: "x" } })).status, 409, "based on old text");
-    const scene = await (await fetch(`${l.base}/deck.excalidraw`)).json();
+    assert.notEqual(deck.key, (await (await l.get("/api/deck/b")).json()).key, "unsaved work is filed by folder, not by name");
+    const put = (id, writes, headers = OURS) => l.get(`/api/files/${id}`, { method: "PUT", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify({ writes }) });
+    const base = deck.files["slides/one.exd"].hash, yo = 'slide "One"\ntext t "Yo" 64,44\n';
+    assert.equal((await put("a", { "slides/one.exd": { base, text: "x" } }, {})).status, 403, "a page elsewhere can't write");
+    assert.equal((await put("a", { "slides/one.exd": { base, text: yo } })).status, 200);
+    assert.equal((await put("a", { "slides/one.exd": { base, text: "x" } })).status, 409, "based on old text");
+    assert.equal((await put("a", { "../x.exd": { base: null, text: "x" } })).status, 400);
+    assert.equal((await put("nope", {})).status, 404);
+    assert.equal((await l.get("/api/convert/a")).status, 405);
+    const scene = await (await l.get("/deck/a")).json();
     assert.ok(scene.elements.some((e) => e.text === "Yo"), "the player gets the deck as saved");
-  } finally { editor.close(); await l.close(); rmSync(dir, { recursive: true, force: true }); }
+    assert.ok((await (await l.get("/deck/b")).json()).elements.some((e) => e.text === "Hello"), "the other deck is untouched");
+    const png = Buffer.from("89504e470d0a1a0a00", "hex");
+    assert.equal((await l.get("/api/images/a?name=card.png", { method: "PUT", headers: OURS, body: png })).status, 200);
+    assert.equal((await l.get("/api/images/a?name=card.png")).headers.get("content-type"), "image/png");
+    assert.equal((await l.get("/api/images/b?name=card.png")).status, 404);
+    assert.equal((await l.get("/api/images/a?name=../deck.exd")).status, 404);
+  } finally { await l.close(); for (const d of [dir, other]) rmSync(d, { recursive: true, force: true }); }
+});
+
+test("a library answers to this machine's names, a local proxy's among them, and to no others", async () => {
+  const dir = deckDir();
+  const l = await serve({ config: { folders: [], decks: [{ path: dir, name: "a" }] } });
+  try {
+    for (const host of ["127.0.0.1:1", "localhost", "[::1]:80", "excalideck.localhost", "a.b.localhost:8080"]) assert.equal(isLocalHost(host), true, host);
+    for (const host of ["evil.example", "localhost.evil.example", "evillocalhost", "127.0.0.1.evil.example", ".localhost", "", undefined]) assert.equal(isLocalHost(host), false, String(host));
+    for (const path of ["/api/decks", "/api/deck/a", "/deck/a", "/api/events/a", "/library/"]) assert.equal(await asHost(l, path, "evil.example"), 403, path);
+    assert.equal(await asHost(l, "/api/deck/a", "excalideck.localhost"), 200);
+    assert.equal(await asHost(l, "/api/health", "evil.example"), 200, "health answers anyone (SPEC §8)");
+  } finally { await l.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("events: the state on connecting, then each change; closing the server ends them", async () => {
+  const dir = deckDir();
+  const l = await serve({ config: { folders: [], decks: [{ path: dir, name: "a" }] } });
+  try {
+    const reader = (await l.get("/api/events/a")).body.getReader(), dec = new TextDecoder();
+    let buf = "";
+    const next = async () => {
+      for (;;) {
+        const m = /event: changed\ndata: (.*)\n\n/.exec(buf);
+        if (m) { buf = buf.slice(m.index + m[0].length); return JSON.parse(m[1]); }
+        const { value, done } = await reader.read();
+        if (done) return null;
+        buf += dec.decode(value);
+      }
+    };
+    assert.ok((await next()).files["slides/one.exd"]);
+    const text = 'slide "One"\ntext t "Agent" 64,44\n';
+    writeFileSync(join(dir, "slides/one.exd"), text);
+    assert.equal((await next()).files["slides/one.exd"], hashOf(text));
+    const closed = l.close(); // would wait for ever on an open stream
+    assert.equal(await next(), null);
+    await closed;
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test("an .excalidraw file is converted into a new folder beside it, and never written", async () => {
@@ -111,18 +170,39 @@ test("an .excalidraw file is converted into a new folder beside it, and never wr
     writeFileSync(file, src);
     mkdirSync(join(dir, "talk.deck")); // something that isn't a deck folder is in the way
     assert.equal(convertTarget(file), join(dir, "talk-2.deck"));
-    const editor = createEditor({ start: file, version: "test" });
-    const { server } = createServer({ root: ROOT, version: "test", editor });
-    const l = await listen(server, 0);
+    const l = await serve({ config: { folders: [{ path: dir, name: "talks" }], decks: [] } });
     try {
-      const offer = await (await fetch(`${l.base}/api/deck`)).json();
+      const offer = await (await l.get("/api/deck/talks/talk.excalidraw")).json();
       assert.deepEqual(offer.convert, { file: "talk.excalidraw", target: "talk-2.deck", exists: false });
-      const done = await (await fetch(`${l.base}/api/convert`, { method: "POST", headers: { "x-excalideck": "1" } })).json();
-      assert.equal(done.dir, "talk-2.deck");
-      const deck = await (await fetch(`${l.base}/api/deck`)).json();
-      assert.ok(deck.files["deck.exd"]);
+      const { id } = await (await l.get("/api/convert/talks/talk.excalidraw", { method: "POST", headers: OURS })).json();
+      assert.equal(id, "talks/talk-2.deck");
+      assert.ok((await (await l.get(`/api/deck/${id}`)).json()).files["deck.exd"]);
       assert.equal(readFileSync(file, "utf8"), src, "the .excalidraw file is unchanged");
-    } finally { editor.close(); await l.close(); }
+    } finally { await l.close(); }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("converting a deck listed on its own adds the folder to the library; `edit` then opens the folder", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "exd-conv-")), configFile = join(dir, "config.json"), file = join(dir, "talk.excalidraw");
+  writeFileSync(file, readFileSync(join(ROOT, "examples/snapline/snapline.excalidraw")));
+  writeFileSync(configFile, JSON.stringify({ theme: "dark", decks: [{ path: file, name: "talk" }] }));
+  const convert = async (l) => (await (await l.get("/api/convert/talk", { method: "POST", headers: OURS })).json()).id;
+  try {
+    let l = await serve({ configFile });
+    try {
+      assert.equal(await convert(l), "talk-2");
+      const saved = JSON.parse(readFileSync(configFile, "utf8"));
+      assert.deepEqual(saved.decks.map((d) => d.path), [file, join(dir, "talk.deck")]);
+      assert.equal(saved.theme, "dark");
+      assert.equal(await convert(l), "talk-2", "again: the same folder, not listed twice");
+    } finally { await l.close(); }
+    l = await serve({ config: { folders: [], decks: [{ path: file }] } }, { editing: "talk" });
+    try {
+      assert.equal((await l.get("/")).headers.get("location"), "/editor/?deck=talk");
+      const id = await convert(l);
+      assert.equal((await l.get("/editor/")).headers.get("location"), `/editor/?deck=${id}`);
+      assert.ok((await (await l.get(`/api/deck/${id}`)).json()).files);
+    } finally { await l.close(); }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

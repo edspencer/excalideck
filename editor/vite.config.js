@@ -1,4 +1,4 @@
-// Builds the slide editor into editor/dist, served by `excalideck edit` at /editor/. Run by `npm run build:editor`,
+// Builds the slide editor into editor/dist, served by `excalideck library` and `excalideck edit` at /editor/. Run by `npm run build:editor`,
 // and by `prepack`, so the published package carries it and needs no install step or runtime dependency.
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
@@ -59,5 +59,5 @@ export default defineConfig({
   resolve: { alias: { "@excalidraw/mermaid-to-excalidraw": join(here, "src/no-mermaid.js") } },
   define: { "process.env.IS_PREACT": JSON.stringify("false") },
   build: { outDir: "dist", emptyOutDir: true, chunkSizeWarningLimit: 4000, sourcemap: false },
-  server: { port: 5331, proxy: { "/api": "http://127.0.0.1:5330", "/player": "http://127.0.0.1:5330", "/src": "http://127.0.0.1:5330", "/deck.excalidraw": "http://127.0.0.1:5330" } },
+  server: { port: 5331, proxy: { "/api": "http://127.0.0.1:5330", "/player": "http://127.0.0.1:5330", "/src": "http://127.0.0.1:5330", "/library": "http://127.0.0.1:5330", "/deck": "http://127.0.0.1:5330" } },
 });
