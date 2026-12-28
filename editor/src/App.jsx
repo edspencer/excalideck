@@ -246,7 +246,7 @@ export default function App() {
   function onSession(ev) {
     if (ev.type === "offline") { setStatus((s) => ({ kind: "error", text: "The editor's server isn't answering. Your work stays here; it saves when it's back." })); return; }
     if (ev.type === "online") { setStatus((s) => (s.kind === "error" ? { kind: ed.current?.dirty ? "pending" : "saved" } : s)); if (ed.current?.dirty) schedule(100); return; }
-    if (ev.type !== "external") return;
+    if (ev.type !== "external" || !ev.paths?.length) return;
     bump();
     if (session.error) { setStatus({ kind: "paused", text: `The deck's files don't read right now, so saving is paused: ${session.error}` }); return; }
     const d = session.deck, c = curRef.current, e = ed.current;
@@ -280,10 +280,10 @@ export default function App() {
   async function copyToNew() {
     const a = api.current, e = ed.current, c = curRef.current; if (!a || !e || c?.kind !== "slide") return;
     const els = fromScene(a.getSceneElements().filter((x) => x.id !== PAGE));
-    const d = session.deck, row = rowFor(rows, c.slug, c.step), atI = row ? row.end : d.order.length;
+    const d = session.deck, row = rowFor(rows, c.slug, c.step);
     const title = `${d.pictures.get(c.slug)?.title ?? c.slug} (my version)`;
     clearTimeout(timer.current); e.dirty = false; e.external = false; setClash(null);
-    const r = await change("copy my version to a new slide", (x) => slideFrom(x, { at: atI, depth: row ? row.level : 0, title, elements: els, seeds: d.seeds.get(refOf(c.slug, c.step)), size: d.pictures.get(c.slug)?.size }), (r) => at(r.ref));
+    const r = await change("copy my version to a new slide", (x, find) => slideFrom(x, { at: find(row)?.end ?? x.order.length, depth: row ? row.level : 0, title, elements: els, seeds: d.seeds.get(refOf(c.slug, c.step)), size: d.pictures.get(c.slug)?.size }), (r) => at(r.ref));
     if (r) { setStatus({ kind: "saved" }); localStorage.removeItem(STORE(session.name)); say(`Your version is on a new slide, “${title}”. The slide you were on is as the files have it.`, ["Undo", () => undoRedo("undo")]); }
     else { e.dirty = true; setStatus({ kind: "clash", text: "Not saved" }); }
   }
@@ -322,20 +322,26 @@ export default function App() {
   }
 
   // ── build steps, and the talk's structure: each is one write of the files, so one undo ──
-  async function writeDeck(next, label, meta = {}) {
-    const files = filesToWrite({ disk: session.texts, baseText: session.texts, basePrint: session.printed(session.deck), outPrint: session.printed(next) });
-    const w = await session.write(files, { label, ...meta });
-    if (!w.ok) { say(`Not done: ${w.stale?.length ? "the files changed just then; try again" : w.error}`, null, "bad"); return false; }
-    bump();
-    return true;
-  }
-  /** Change the deck (fn: deck → { deck, ... }), with what to call it for undo; then show `then` (a place) or stay. */
+  /**
+   * Change the deck (fn: (deck, find) → { deck, ... }), with what to call it for undo; then show `then` (a place) or
+   * stay. `find(row)` is that row in the deck as it is now: if someone changes the files just as this writes, it's
+   * worked out again on theirs, so their change and this one both land.
+   */
   async function change(label, fn, then) {
     await flush();
     if (ed.current?.dirty) return say("Not done: your change on this slide isn't saved yet", null, "bad");
-    let r; try { r = fn(session.deck); } catch (e) { say(`Can't ${label}: ${e.message}`, null, "bad"); return null; }
-    if (r.deck === session.deck || (r.moved === false)) return null;
-    if (!(await writeDeck(r.deck, label, { ref: refNow() }))) return null;
+    let r;
+    for (let tries = 0; ; tries++) {
+      const d0 = session.deck, now = outline(d0, null), find = (row) => row && now.find((x) => x.id === row.id);
+      try { r = fn(d0, find); } catch (e) { say(`Can't ${label}: ${e.message}`, null, "bad"); return null; }
+      if (!r || r.deck === d0 || r.moved === false) return null;
+      const files = filesToWrite({ disk: session.texts, baseText: session.texts, basePrint: session.printed(d0), outPrint: session.printed(r.deck) });
+      const w = await session.write(files, { label, ref: refNow() });
+      if (w.ok) break;
+      if (!w.stale?.length || tries >= 3) { say(`Not done: ${w.stale?.length ? "the files kept changing; try again in a moment" : w.error}`, null, "bad"); return null; }
+      await session.sync(); // theirs first, then this again on top
+    }
+    bump();
     const c = curRef.current, d = session.deck;
     const place = typeof then === "function" ? then(r, d) : then;
     const stillThere = c?.kind === "slide" ? d.pictures.has(c.slug) && c.step <= d.pictures.get(c.slug).steps.length + 1 : c?.kind === "board" ? !!d.board : c?.kind === "generated" ? c.entry < d.order.length : false;
@@ -357,43 +363,45 @@ export default function App() {
     const pic = session.deck.pictures.get(m.slug), own = pic.steps.length === 0;
     const label = `delete step ${k + 1}`, rest = row.strip.filter((x) => x !== m);
     const stay = c.slug === m.slug && c.step === m.step ? rest[Math.min(k, rest.length - 1)] : { slug: c.slug, step: c.slug === m.slug && c.step > m.step ? c.step - 1 : c.step };
-    const r = await change(label, (d) => (own ? deleteRow(d, m.i, m.i + 1) : deleteStep(d, m.slug, m.step)),
+    const r = await change(label, (d, find) => { if (!own) return deleteStep(d, m.slug, m.step); const i = find(row)?.strip.find((x) => x.slug === m.slug && x.step === m.step)?.i ?? -1; return i >= 0 ? deleteRow(d, i, i + 1) : null; },
       () => (stay ? { kind: "slide", slug: stay.slug, step: stay.slug === m.slug && !own && stay.step > m.step ? stay.step - 1 : stay.step } : null));
     if (r) say(`Deleted step ${k + 1}.${k < row.strip.length - 1 ? " The steps after it look as they did." : ""}`, ["Undo", () => undoRedo("undo")]);
   }
 
   // the slide list's actions: the same from the menu, the keys, and dragging
-  const sectionAbove = (i) => { for (let j = i; j >= 0; j--) if (session.deck.order[j].agenda?.kind === "zoom" && session.deck.order[j].depth === 0) return j; return -1; };
+  const sectionAbove = (d, i) => { for (let j = i; j >= 0; j--) if (d.order[j].agenda?.kind === "zoom" && d.order[j].depth === 0) return j; return -1; };
   async function act(what, row) {
     const d = session.deck; if (!row) return;
     if (what === "new") {
       // after a slide and what's under it; in a section, at its top; after the agenda, at the top of the first section
-      const firstSec = d.order.findIndex((e) => e.agenda?.kind === "zoom" && e.depth === 0);
-      const atI = row.kind === "slide" ? row.end : row.kind === "section" ? row.start + 1 : firstSec >= 0 ? firstSec + 1 : d.order.length;
-      const next = d.order[atI];
-      const depth = row.kind === "slide" ? row.level : next?.ref ? next.depth : sectionAbove(atI - 1) >= 0 ? 1 : 0;
-      const r = await change("add a slide", (x) => addSlide(x, { at: atI, depth }), (r) => at(r.ref));
+      const r = await change("add a slide", (x, find) => {
+        const w = find(row) ?? row, firstSec = x.order.findIndex((e) => e.agenda?.kind === "zoom" && e.depth === 0);
+        const atI = w.kind === "slide" ? w.end : w.kind === "section" ? w.start + 1 : firstSec >= 0 ? firstSec + 1 : x.order.length;
+        const next = x.order[atI];
+        const depth = w.kind === "slide" ? w.level : next?.ref ? next.depth : sectionAbove(x, atI - 1) >= 0 ? 1 : 0;
+        return addSlide(x, { at: atI, depth });
+      }, (r) => at(r.ref));
       if (r) { say("Added a slide", ["Undo", () => undoRedo("undo")]); setTimeout(() => setRenaming(`slide:${r.ref}`), 80); }
     } else if (what === "dup" && row.kind === "slide") {
       const kids = rows.filter((x) => x.start > row.start && x.start < row.end && x.kind === "slide").length;
-      const r = await change(`duplicate “${row.title}”`, (x) => duplicateBlock(x, row.start, row.end), (r) => at(r.refs[0]));
+      const r = await change(`duplicate “${row.title}”`, (x, find) => { const w = find(row); return w ? duplicateBlock(x, w.start, w.end) : null; }, (r) => at(r.refs[0]));
       if (r) say(`Duplicated “${row.title}”${kids ? ` with the ${kids} slide${kids === 1 ? "" : "s"} under it` : ""}`, ["Undo", () => undoRedo("undo")]);
     } else if (what === "del") {
       if (row.kind === "section") return setAsk({ kind: "delsec", row, n: rows.filter((x) => x.kind === "slide" && x.start > row.start && x.start < row.end).length });
       if (row.kind !== "slide") return say("The agenda is made from the board, so it stays. Take a section's slides out instead.", null, "bad");
       const kids = rows.filter((x) => x.kind === "slide" && x.start > row.start && x.start < row.end).length;
-      const r = await change(`delete “${row.title}”`, (x) => deleteRow(x, row.start, row.entries.at(-1) + 1));
+      const r = await change(`delete “${row.title}”`, (x, find) => { const w = find(row); return w ? deleteRow(x, w.start, w.entries.at(-1) + 1) : null; });
       if (r) say(`Deleted “${row.title}”${kids ? `. The ${kids} slide${kids === 1 ? "" : "s"} under it moved up a level` : ""}`, ["Undo", () => undoRedo("undo")]);
     } else if (what === "rename") setRenaming(row.id);
     else if (what === "indent" || what === "outdent") {
       if (row.kind !== "slide") return;
-      const [min, max] = depthRange(d.order, row.start), dep = d.order[row.start].depth, delta = what === "indent" ? 1 : -1;
-      if (dep + delta > max) return say("Can't indent further: it would have no slide to sit under");
-      if (dep + delta < min) return say(min ? "Already at the top of its section. To start a section, use New section above." : "Already at the top level");
-      await change(what, (x) => shiftBlock(x, row.start, row.end, delta));
+      const delta = what === "indent" ? 1 : -1, room = (x, w) => { const [min, max] = depthRange(x.order, w.start), dep = x.order[w.start].depth; return dep + delta > max ? "max" : dep + delta < min ? (min ? "sec" : "top") : null; };
+      const no = room(d, row);
+      if (no === "max") return say("Can't indent further: it would have no slide to sit under");
+      if (no) return say(no === "sec" ? "Already at the top of its section. To start a section, use New section above." : "Already at the top level");
+      await change(what, (x, find) => { const w = find(row); return w && !room(x, w) ? shiftBlock(x, w.start, w.end, delta) : null; });
     } else if (what === "section") {
-      const atI = row.start >= 0 ? row.start : d.order.length;
-      const r = await change("add a section", (x) => addSection(x, { at: atI }), () => null);
+      const r = await change("add a section", (x, find) => { const w = find(row) ?? row; return addSection(x, { at: w.start >= 0 ? w.start : x.order.length }); }, () => null);
       if (r) { say("Added a section, with a card on the agenda board", ["Undo", () => undoRedo("undo")]); setTimeout(() => setRenaming(`section:${r.id}`), 80); }
     }
   }
@@ -410,30 +418,33 @@ export default function App() {
     else if (row.kind === "section") await change("rename", (x) => renameSection(x, row.section, t));
   }
   /** Drop `from` before or after `over`. A slide takes what's under it; a section takes its slides, between sections. */
-  async function moveRow(from, over, after, collapsed) {
-    if (!from || !over || from === over) return;
-    const d = session.deck;
-    let to, depth;
-    if (from.kind === "section") {
-      const secOf = (r) => { const k = rows.indexOf(r); for (let j = k; j >= 0; j--) if (rows[j].kind === "section") return rows[j]; return null; };
-      const s = over.kind === "section" ? over : secOf(over);
-      if (!s) { const first = rows.find((r) => r.kind === "section"); if (!first) return; to = first.start; }
-      else to = after || over !== s ? s.end : s.start;
-      depth = 0;
-    } else {
-      if (over.kind === "agenda") return say("Slides go in sections, under the agenda");
-      const into = after && over.kind === "section"; // just after a section's title: its first slide
-      const open = after && over.kind === "slide" && !collapsed?.has(over.id) && over.end > over.entries.at(-1) + 1; // onto a slide with slides under it, shown: its first
-      to = into ? over.start + 1 : open ? over.entries.at(-1) + 1 : after ? (over.kind === "return" ? over.start + 1 : over.end) : over.start;
-      if (to >= from.start && to <= from.end) return;
-      const before = to > from.start ? d.order.slice(0, to).filter((_, j) => j < from.start || j >= from.end) : d.order.slice(0, to);
-      const [min, max] = depthRange([...before, { depth: from.level }], before.length);
-      const want = into ? 1 : open ? (d.order[over.start].depth + 1) : over.kind === "slide" ? d.order[over.start].depth : from.level;
-      depth = Math.max(min, Math.min(max, want));
-    }
-    const r = await change(`move “${from.title}”`, (x) => moveBlock(x, from.start, from.end, to, depth));
-    const n = from.end - from.start - from.entries.length;
-    if (r) say(`Moved “${from.title}”${n > 0 ? ` and the ${n} ${from.kind === "section" ? "slides in it" : "under it"}` : ""}`, ["Undo", () => undoRedo("undo")]);
+  async function moveRow(from0, over0, after, collapsed) {
+    if (!from0 || !over0 || from0 === over0) return;
+    if (from0.kind !== "section" && over0.kind === "agenda") return say("Slides go in sections, under the agenda");
+    const r = await change(`move “${from0.title}”`, (d, find) => {
+      const from = find(from0), over = find(over0), rs = outline(d, null);
+      if (!from || !over) return null;
+      let to, depth;
+      if (from.kind === "section") {
+        const secOf = (r) => { const k = rs.findIndex((x) => x.id === r.id); for (let j = k; j >= 0; j--) if (rs[j].kind === "section") return rs[j]; return null; };
+        const s = over.kind === "section" ? over : secOf(over);
+        if (!s) { const first = rs.find((r) => r.kind === "section"); if (!first) return null; to = first.start; }
+        else to = after || over.id !== s.id ? s.end : s.start;
+        depth = 0;
+      } else {
+        const into = after && over.kind === "section"; // just after a section's title: its first slide
+        const open = after && over.kind === "slide" && !collapsed?.has(over.id) && over.end > over.entries.at(-1) + 1; // onto a slide with slides under it, shown: its first
+        to = into ? over.start + 1 : open ? over.entries.at(-1) + 1 : after ? (over.kind === "return" ? over.start + 1 : over.end) : over.start;
+        if (to >= from.start && to <= from.end) return null;
+        const before = to > from.start ? d.order.slice(0, to).filter((_, j) => j < from.start || j >= from.end) : d.order.slice(0, to);
+        const [min, max] = depthRange([...before, { depth: from.level }], before.length);
+        const want = into ? 1 : open ? (d.order[over.start].depth + 1) : over.kind === "slide" ? d.order[over.start].depth : from.level;
+        depth = Math.max(min, Math.min(max, want));
+      }
+      return moveBlock(d, from.start, from.end, to, depth);
+    });
+    const n = from0.end - from0.start - from0.entries.length;
+    if (r) say(`Moved “${from0.title}”${n > 0 ? ` and the ${n} ${from0.kind === "section" ? "slides in it" : "under it"}` : ""}`, ["Undo", () => undoRedo("undo")]);
   }
 
   // ── the Animate tab: a slide's or step's [tags] and timing line ──
