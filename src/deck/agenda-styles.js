@@ -143,7 +143,8 @@ const camera = {
         text(`${K} num`, String(i + 1), r.x + 14 * sc, r.y + 6 * sc, 40 * sc, { fs: 36 * sc, color: lit ? "#ffffff" : "#ffffffbf", order: i + 1, card: c.id }));
       if (m === "done") els.push(tick(`${K} tick`, r.x + r.w - 52 * sc, r.y + 14 * sc, 36 * sc, "#ffffff", { card: c.id }));
       if (m === "here") els.push(...hereTag(K, r.x + r.w / 2, r.y - 52, { fill: CB.here, ink: "#22303c", card: c.id }));
-      if (m === "next") els.push(nextTag(K, r.x, r.y + r.h + 4, { ink: "#ffffffcc", w: r.w, align: "center", card: c.id }));
+      // inside the card's bottom corner: below it, the next row's cards would cover it
+      if (m === "next") els.push(nextTag(K, r.x + 14 * sc, r.y + r.h - 44 * sc, { ink: "#ffffff", fs: 30 * sc, w: r.w - 28 * sc, align: "right", card: c.id }));
     });
     if (s.phase === "walk") return { els: throughCamera(els, tourView(L[s.k])), view: tourView(L[s.k]) };
     if (s.phase === "enter") return { els: throughCamera(els, cardView(L[s.k])), view: cardView(L[s.k]) };
