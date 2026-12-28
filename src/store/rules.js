@@ -5,6 +5,15 @@ const TEXT = /^(deck|styles|seeds)\.exd$|^slides\/[^/\\]+\.exd$/;
 /** Is `path` one of a deck's text files (and nothing else: no `..`, no other folder)? */
 export const isDeckText = (path) => TEXT.test(path) && !path.split("/").some((p) => p.startsWith("."));
 
+/** What a new deck has in it: one empty slide. */
+export const STARTER = {
+  "deck.exd": "excalideck 1\nsize 1600x900\nbackground #ffffff\n\nfirst-slide\n",
+  "slides/first-slide.exd": 'slide "First slide"\n',
+};
+
+/** A deck's name as a file name, on any system. */
+export const fileName = (name) => name.replace(/\.(deck|excalidraw)$/i, "").replace(/[\u0000-\u001f<>:"/\\|?*]+/g, "-").replace(/^[\s.-]+|[\s.-]+$/g, "").slice(0, 80) || "deck";
+
 const IMAGE = /^[^/\\]+\.(png|jpe?g|gif|webp|svg)$/i;
 const TYPES = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml" };
 const extOf = (name) => name.slice(name.lastIndexOf(".") + 1).toLowerCase();

@@ -56,11 +56,14 @@ function actions(d) {
     store.can.remove && ["Delete…", "", () => remove(d)],
   ].filter(Boolean);
 }
-/** A question in a dialog. Resolves to true, or to what was typed if there's an `input` to start from; null if not. */
-function ask({ title, text = "", input, ok, danger }) {
+/** A question in a dialog. Resolves to true, or to what was typed if there's an `input` to start from; null if not.
+ * `choices`, [{ value, label }], adds a list to choose from: what was chosen is the list's value afterwards. */
+function ask({ title, text = "", input, ok, danger, choices = [], chosen }) {
   const d = $("#ask"), field = d.querySelector("input"), yes = d.querySelector("[value=yes]");
   d.querySelector("h2").textContent = title; d.querySelector("p").textContent = text;
   field.hidden = input === undefined; field.required = !field.hidden; field.value = input ?? "";
+  const pick = d.querySelector("select");
+  pick.hidden = !choices.length; pick.replaceChildren(...choices.map((c) => new Option(c.label, c.value, false, c.value === chosen)));
   yes.textContent = ok; yes.classList.toggle("danger", !!danger);
   d.returnValue = "";
   d.showModal();
@@ -79,9 +82,15 @@ async function remove(d) {
   await change(() => store.remove(d.id));
   if (current === d.id && !deckOf(d.id)) { history.replaceState(null, "", location.pathname); nothing(); }
 }
+/** The folders a new deck can go in. None in the browser's store, which has no folders. */
+const folders = () => groups.filter((g) => g.kind === "folder" && !g.missing);
+const canCreate = () => !!store.can.create && (store.kind === "browser" || folders().length > 0);
 async function create() {
-  const name = await ask({ title: "New deck", input: "My deck", ok: "Create" });
-  const id = name && (await change(() => store.create({ name })));
+  const all = folders(), here = all.find((g) => g.decks.some((d) => d.id === current)) ?? all[0];
+  const name = await ask({ title: "New deck", input: "My deck", ok: "Create", text: all.length === 1 ? `In ${tilde(here.path)}` : "",
+    ...(all.length > 1 ? { choices: all.map((g) => ({ value: g.name, label: `In ${g.name}: ${tilde(g.path)}` })), chosen: here.name } : {}) });
+  const folder = all.length > 1 ? $("#ask select").value : here?.name;
+  const id = name && (await change(() => store.create({ name, folder })));
   if (id) location.href = editorUrl(id);
 }
 async function example() {
@@ -136,6 +145,8 @@ $("#menu").addEventListener("keydown", (e) => {
   e.preventDefault(); e.stopPropagation();
 });
 
+$("#new").onclick = create;
+
 // ── importing, where decks can be added from here ─────────────────────────────
 
 async function bringIn(files) {
@@ -152,9 +163,8 @@ function takeDrops(win) {
   on("dragleave", (e) => { if (!e.relatedTarget) document.body.classList.remove("dropping"); });
   on("drop", (e) => { document.body.classList.remove("dropping"); bringIn([...e.dataTransfer.files]); });
 }
-if (store.can.create) {
-  $("#import").hidden = $("#new").hidden = false;
-  $("#new").onclick = create;
+if (store.can.import) {
+  $("#import").hidden = false;
   $("#backup button").onclick = () => { const d = deckOf(current); if (d) save(exportZip(store, [d])); };
   $("#import").onclick = () => $("#file").click();
   $("#file").onchange = async (e) => { const files = [...e.target.files]; e.target.value = ""; await bringIn(files); };
@@ -370,7 +380,7 @@ function show(id, push) {
   frame.title = d?.name ?? id;
   frame.allow = "fullscreen";
   frame.src = playerUrl(id);
-  frame.onload = () => { if (store.can.create) takeDrops(frame.contentWindow); focusPlayer(); };
+  frame.onload = () => { if (store.can.import) takeDrops(frame.contentWindow); focusPlayer(); };
   stage.append(frame);
   picking(false);
   render();
@@ -396,7 +406,9 @@ function emptyState(doc) {
       <p>The library lists the folders and decks in <code>${esc(doc.config ?? "~/.excalideck/config.json")}</code>.</p>
       <pre>excalideck add ~/code/diagrams          # every deck under it
 excalideck add "~/talks/Intro.excalidraw"  # one deck</pre></div>`
+    : canCreate() && !doc.groups.some((g) => g.decks.length) ? `<div><h1>No decks yet</h1><p>Make one here, or put one in a folder on the right.</p><p><button class="btn primary" data-do="new">New deck</button></p></div>`
     : `<div><h1>Pick a deck</h1><p>Choose one on the right, or press <code>/</code> to find one.</p></div>`;
+  if (!none) el.querySelector("[data-do=new]")?.addEventListener("click", create);
   picking(true);
   if (none) setOpen(true);
 }
@@ -433,6 +445,7 @@ async function load() {
     doc = { groups, config: null, error: err.message };
   }
   groups = doc.groups;
+  $("#new").hidden = !canCreate();
   const n = groups.reduce((s, g) => s + g.decks.length, 0);
   const count = `${n} deck${n === 1 ? "" : "s"}`;
   if (store.kind === "browser") {

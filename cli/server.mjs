@@ -9,7 +9,7 @@ import { isIP } from "node:net";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { isDeckDir, readDeckText } from "./deck-source.mjs";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
-import { addEntry, idOf, listLibrary, readConfig, resolveDeckId, writeConfig } from "./library.mjs";
+import { addEntry, idOf, listLibrary, readConfig, resolveDeckId, resolveFolder, writeConfig } from "./library.mjs";
 import { createEditors, EDITOR_DIST } from "./edit.mjs";
 
 const MIME = {
@@ -75,7 +75,7 @@ export function createServer(o) {
     if (editing) editing = id; // `excalideck edit x.excalidraw`: from now on that's the folder
     return id;
   };
-  const editors = o.library && createEditors({ version: o.version, log: o.log, find: (id) => resolveDeckId(readLibrary(), id), converted });
+  const editors = o.library && createEditors({ version: o.version, log: o.log, find: (id) => resolveDeckId(readLibrary(), id), folder: (name) => resolveFolder(readLibrary(), name), converted });
   const server = http.createServer((req, res) => {
     inflight++;
     res.on("close", () => inflight--);

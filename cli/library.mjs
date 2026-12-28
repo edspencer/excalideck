@@ -120,6 +120,9 @@ export function resolveDeckId(config, id) {
   return (file.endsWith(".excalidraw") && isFile(file)) || isDeckDir(file) ? file : undefined;
 }
 
+/** Where the listed folder called `name` is, or undefined. */
+export const resolveFolder = (config, name) => named(config).folders.find((f) => f.name === name && isDir(f.abs))?.abs;
+
 /** The id the library lists the deck at `abs` under, or undefined if it isn't in there. */
 export function idOf(config, abs) {
   const { folders, decks } = named(config);

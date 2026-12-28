@@ -11,16 +11,17 @@
 //   GET  /api/images/<id>?name=<name>  an image from the deck's images/
 //   PUT  /api/images/<id>?name=<name>  add one (an agenda card's picture): the body is the image's bytes
 //   POST /api/convert/<id>             convert the .excalidraw file into a new folder beside it → { id }, the new deck's
+//   POST /api/new/<folder>             { name } → { id }: a new deck in a folder the library lists, by the folder's name
 import { existsSync, readFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
-import { hashOf, readAll, readImage, recover, signature, watchDeck, writeFiles, writeImage } from "./deck-store.mjs";
+import { createDeck, hashOf, readAll, readImage, recover, signature, watchDeck, writeFiles, writeImage } from "./deck-store.mjs";
 import { isDeckDir, writeDeck } from "../src/deck/node.js";
 import { convert } from "../src/deck/convert.js";
 import { setPrecision } from "../src/deck/format.js";
-import { MAX_IMAGE } from "../src/store/rules.js";
+import { fileName, MAX_IMAGE } from "../src/store/rules.js";
 
 export const EDITOR_DIST = (root) => join(root, "editor", "dist");
-const ROUTE = /^\/api\/(deck|files|events|images|convert)\/(.+)$/s;
+const ROUTE = /^\/api\/(deck|files|events|images|convert|new)\/(.+)$/s;
 
 /** Where a converted copy of `file` goes: beside it, named like it, never over anything that's there. */
 export function convertTarget(file) {
@@ -40,11 +41,11 @@ function readBody(req, limit) {
 }
 
 /**
- * `find(id)` is the path of the deck an id names, or undefined. `converted(dir)` is told where a converted deck went,
+ * `find(id)` is the path of the deck an id names, or undefined; `folder(name)`, of a folder the library lists. `converted(dir)` is told where a converted deck went,
  * and returns that folder's id. Returns { handle(req, res, path, query), close() }: handle answers the editor's
  * routes and returns false for anything else.
  */
-export function createEditors({ find, converted, version, log = () => {} }) {
+export function createEditors({ find, folder: folderAt, converted, version, log = () => {} }) {
   const open = new Map(); // deck folder → { clients, stop }: its open editors, and the watch kept while there are any
   const recovered = new Set();
   const send = (res, code, doc) => { res.writeHead(code, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(doc)); };
@@ -119,12 +120,23 @@ export function createEditors({ find, converted, version, log = () => {} }) {
     res.end(im.body);
   }
 
+  async function make(req, res, name) {
+    if (req.method !== "POST") return send(res, 405, { error: "method not allowed" });
+    const dir = folderAt(name);
+    if (!dir) return send(res, 404, { error: "that folder isn't in the library" });
+    let wanted;
+    try { wanted = JSON.parse((await readBody(req, 10000)).toString("utf8"))?.name; } catch { /* said below */ }
+    if (typeof wanted !== "string" || !wanted.trim()) return send(res, 400, { error: "a deck needs a name" });
+    const deck = `${fileName(wanted)}.deck`, r = createDeck(join(dir, deck));
+    return r.ok ? send(res, 200, { id: `${name}/${deck}` }) : send(res, r.status, { error: r.error });
+  }
+
   function handle(req, res, p, query) {
     const m = ROUTE.exec(p);
     if (!m) return false;
     // a page on another site can't set this header without asking first (CORS), and is never told yes
     if (req.method !== "GET" && req.method !== "HEAD" && req.headers["x-excalideck"] !== "1") { send(res, 403, { error: "forbidden" }); return true; }
-    answer(req, res, m[1], m[2], query).catch((e) => {
+    (m[1] === "new" ? make(req, res, m[2]) : answer(req, res, m[1], m[2], query)).catch((e) => {
       if (!res.headersSent) send(res, e.status ?? (m[1] === "files" ? 400 : 500), { error: e.message });
       else res.end();
     });

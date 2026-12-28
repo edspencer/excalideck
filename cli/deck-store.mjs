@@ -10,8 +10,8 @@
 //   - every change to the folder, from anyone, is reported (fs.watch, and a slow poll in case it misses one).
 import { createHash } from "node:crypto";
 import { closeSync, existsSync, fsyncSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, watch, writeSync, mkdirSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { imageType, isDeckText, refuseImage } from "../src/store/rules.js";
+import { basename, dirname, join } from "node:path";
+import { imageType, isDeckText, refuseImage, STARTER } from "../src/store/rules.js";
 
 const JOURNAL = ".excalideck-saving.json";
 const TMP = ".excalideck-tmp";
@@ -79,6 +79,25 @@ export function writeFiles(dir, writes, hooks = {}) {
   for (const p of remove) rmSync(join(dir, p), { force: true });
   rmSync(join(dir, JOURNAL), { force: true });
   return { ok: true, files: Object.fromEntries(write.map((p) => [p, hashOf(writes[p].text)])) };
+}
+
+/**
+ * Make a new deck folder at `dir`, with one empty slide. Never over anything that's there. deck.exd goes in last: until
+ * then the folder isn't a deck. Returns { ok } or { ok: false, error, status }.
+ */
+export function createDeck(dir) {
+  try { mkdirSync(dir); } catch (e) {
+    if (e.code === "EEXIST") return { ok: false, status: 409, error: `there's already a ${basename(dir)} in that folder` };
+    return { ok: false, status: 500, error: `can't make a deck in ${dirname(dir)} (${e.code})` };
+  }
+  try {
+    mkdirSync(join(dir, "slides"));
+    for (const p of Object.keys(STARTER).sort((a, b) => (a === "deck.exd") - (b === "deck.exd"))) writeDurably(join(dir, p), STARTER[p]);
+  } catch (e) {
+    rmSync(dir, { recursive: true, force: true }); // only what was just made here
+    return { ok: false, status: 500, error: `can't make a deck in ${dirname(dir)} (${e.code})` };
+  }
+  return { ok: true };
 }
 
 /** An image file's bytes and type, or null. */
