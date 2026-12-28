@@ -203,3 +203,37 @@ test("saving a slide in a deck whose agenda Excalideck draws", async () => {
   assert.ok(r.saved, JSON.stringify(r.report.conflicts));
   assert.match(text(r.deck)["slides/a.exd"], /^rect x "X" 300,100 200x100$/m);
 });
+
+test("a copy moved on the canvas while an agent changed its use line: both land", async () => {
+  const { openScene, computeSave } = await import("../editor/src/editing.js");
+  const src = files({
+    "deck.exd": "\nexcalideck 1\nsize 1600x900\nbackground #ffffff\n\nflow\n",
+    "slides/flow.exd": "\nslide \"Flow\"\ntext t \"Title\" 64,44\nuse card c 100,100\n",
+    "styles.exd": "\ncomponent card 200x100\n  rect body \"Card\" 0,0 200x100\n",
+  });
+  const d0 = parseDeck(src), sc = openScene(d0, "flow");
+  // the agent gives the copy its own words, and changes the component
+  const theirs = parseDeck({ ...src, "slides/flow.exd": src["slides/flow.exd"].replace("use card c 100,100", 'use card c 100,100 body.text="Theirs"'),
+    "styles.exd": src["styles.exd"].replace('"Card" 0,0', '"Card" 0,0 fill="#ffec99"') });
+  // meanwhile the copy is dragged 50 right here
+  const canvas = sc.elements.map((e) => (e.customData?.excalideck?.use ? { ...e, x: e.x + 50 } : e));
+  const r = computeSave({ base: d0, opened: sc.opened, canvas, current: theirs });
+  assert.ok(r.saved, JSON.stringify(r.report.conflicts));
+  const t = text(r.deck);
+  assert.match(t["slides/flow.exd"], /^use card c 150,100 body\.text="Theirs"$/m);
+  assert.match(t["styles.exd"], /fill="#ffec99"/);
+});
+
+test("a part of a component inside a component: changing it on a slide is an override on the slide's use line", () => {
+  const d = parseDeck(files({
+    "deck.exd": "\nexcalideck 1\nsize 1600x900\nbackground #ffffff\n\nflow\n",
+    "slides/flow.exd": "\nslide \"Flow\"\nuse panel p 100,100\n",
+    "styles.exd": "\ncomponent card 200x100\n  rect body \"Card\" 0,0 200x100\n\ncomponent panel 500x100\n  use card left 0,0\n  use card right 300,0\n",
+  }));
+  const op = openSlide(d, "flow");
+  assert.deepEqual(op.elements.filter((e) => e.type !== "frame" && !e.containerId).map((e) => e.id), ["p.left.body", "p.right.body"]);
+  const r = saveSlide(d, op, op.elements.map((e) => (e.id === "p.right.body" ? { ...e, backgroundColor: "#ffc9c9" } : e)));
+  assert.ok(r.saved, JSON.stringify(r.report.conflicts));
+  assert.match(text(r.deck)["slides/flow.exd"], /^use panel p 100,100 right\.body\.fill=#ffc9c9$/m);
+  assert.deepEqual(changedFiles(d, r.deck), ["slides/flow.exd"]);
+});

@@ -28,7 +28,7 @@ export function useComponentPicture(deck, name) {
   }, [sig]);
   return src;
 }
-function Pic({ deck, name }) { const src = useComponentPicture(deck, name); return <div className="pv">{src ? <img src={src} alt="" draggable={false} /> : null}</div>; }
+function Pic({ deck, name }) { const src = useComponentPicture(deck, name); return <div className="cpic">{src ? <img src={src} alt="" draggable={false} /> : null}</div>; }
 
 /**
  * uses: Map(name → [{ i, ref, title }]) slides showing it. sel: { i (copy id), c (component), over: [{ part, keys, hidden }], own (its use line is
@@ -43,14 +43,13 @@ export function Components({ deck, uses, sel, makeCount, onMake, onPlace, onEdit
         <div className="selcard">
           <div className="k">{I.comp} Selected: a copy of</div>
           <b>{sel.c}</b>
-          <p className="hint">{sel.over.length ? `This copy has its own ${overName(sel.over.flatMap((o) => (o.hidden ? ["hidden"] : o.keys)))}. Everything else follows the component.` : "It looks exactly like the component. Edit the component and this copy changes with it."}</p>
+          <p className="hint">{!sel.own ? "It's placed on an earlier step. What you change here is this step's own change (its parts keep their names, so they move smoothly between steps)." : sel.over.length ? `This copy has its own ${overName(sel.over.flatMap((o) => (o.hidden ? ["hidden"] : o.keys)))}. Everything else follows the component.` : "It looks exactly like the component. Edit the component and this copy changes with it."}</p>
           {sel.over.length > 0 && <ul className="overs">{sel.over.map((o) => <li key={o.part}><span><b>{o.part}</b> {o.hidden ? "hidden" : overName(o.keys)}</span>{sel.own && <button className="lnk" onClick={() => onReset(o.part)}>Reset</button>}</li>)}</ul>}
           <div className="acts">
             {!editing && <button className="btn pink" onClick={() => onEdit(sel.c)}>Edit component</button>}
             {sel.own && sel.over.length > 0 && <button className="btn" onClick={() => onReset(null)}>Reset all</button>}
             {sel.own && <button className="btn ghost" onClick={onDetach} title="Keep the shapes, stop following the component">Detach</button>}
           </div>
-          {!sel.own && <p className="hint">It was placed on an earlier step, so changes here are this step's own.</p>}
         </div>
       ) : !editing && (
         <div className={`makebox${makeCount ? "" : " idle"}`}>

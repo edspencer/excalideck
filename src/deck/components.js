@@ -205,9 +205,11 @@ export function placeComponent(deck, ref, name, x, y) {
 }
 /** The `use` line for copy `id` on slide `ref` (on its own lines, or added by its step). */
 function useLine(pic, ops, id) {
-  for (const l of [...(ops ?? []), ...pic.items]) { const u = useOf(l); if (u && u.id === id) return u; }
+  for (const l of ops ?? pic.items) { const u = useOf(l); if (u && u.id === id) return u; } // this step's own lines only
   throw new Error(`“${id}” isn't a copy placed on this slide`);
 }
+/** Is copy `id` placed by slide `ref` itself (so it can be reset or detached there)? */
+export function placedHere(deck, ref, id) { try { const { pic, ops } = linesAt(deck, ref); useLine(pic, ops, id); return true; } catch { return false; } }
 /** Undo a copy's own changes: of one part (`part`), or all of them (null). */
 export function resetCopy(deck, ref, id, part = null) {
   const d = cloneDeck(deck), { pic, ops } = linesAt(d, ref), u = useLine(pic, ops, id);
@@ -391,7 +393,15 @@ export function copyEdits(deck, opened, elements, tags) {
   // the copies that moved, resized or arrived whole (after apply): Excalidraw rebinds their arrows as it moves them,
   // which isn't a change of theirs
   const whole = () => new Set([...moves.map((m) => m.i), ...plan.map((x) => x.id).filter(Boolean)]);
-  return { apply, ids, moved: moves.length, pasted: plan.length, whole };
+  // any copy whose parts all moved by the same amount, wherever it was placed (on a later step it's `~` lines)
+  const rigid = new Set(), shift = new Map();
+  for (const e of elements) {
+    const t = tags.get(e.id), b = was.get(e.id); if (!t || isLabel(e)) continue;
+    const k = t.i, d = b ? [r2(e.x - b.x), r2(e.y - b.y)] : null, cur = shift.get(k);
+    shift.set(k, cur === undefined ? d : cur && d && cur[0] === d[0] && cur[1] === d[1] ? cur : null);
+  }
+  for (const [k, d] of shift) if (d && (d[0] || d[1])) rigid.add(k);
+  return { apply, ids, moved: moves.length, pasted: plan.length, whole, rigid };
 }
 /**
  * A copy moved or resized whole: its parts take their places and sizes from the copy's new `use` line (`opened`,
@@ -399,6 +409,18 @@ export function copyEdits(deck, opened, elements, tags) {
  * changed at the same time is still an override.
  */
 const WHOLE_KEYS = ["x", "y", "width", "height", "points", "fontSize", "lineHeight", "startBinding", "endBinding", "lastCommittedPoint", "baseline"];
+/** Arrows inside a copy whose parts all moved together keep the bindings they had: Excalidraw rebinds as it drags. */
+export function keepBindings(elements, opened, rigid) {
+  if (!rigid.size) return elements;
+  const was = new Map(opened.elements.map((e) => [e.id, e])), inst = (id) => String(id).split(".")[0];
+  return elements.map((e) => {
+    const o = was.get(e.id);
+    if (!o || e.type !== "arrow" || !rigid.has(inst(e.id))) return e;
+    const out = { ...e };
+    for (const k of ["startBinding", "endBinding"]) if (e[k] && o[k] && e[k].elementId === o[k].elementId) out[k] = o[k];
+    return out;
+  });
+}
 export function keepWhole(elements, opened, whole) {
   if (!whole.size) return elements;
   const was = new Map(opened.elements.map((e) => [e.id, e])), inst = (id) => String(id).split(".")[0];

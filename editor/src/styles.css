@@ -223,9 +223,9 @@ input[type=number]:focus, .fld input:focus, .ag-row input:focus { border-color: 
 .comp { display: grid; grid-template-columns: 84px 1fr; gap: 4px 10px; padding: 8px; border: 1px solid var(--line); border-radius: 10px; cursor: grab; background: #fff; }
 .comp:hover { border-color: var(--pink-mid); }
 .comp.on { border-color: var(--pink); box-shadow: 0 0 0 2px var(--pink-light); }
-.comp .pv { grid-row: span 2; height: 56px; display: grid; place-items: center; background: #fafafc; border-radius: 6px; overflow: hidden; }
-.comp .pv img { max-width: 76px; max-height: 50px; }
-.comp .pv .crop { display: block; width: 72px; height: 50px; background-size: 221px auto; background-position: -10px -27px; }
+.comp .cpic { grid-row: span 2; height: 56px; display: grid; place-items: center; background: #fafafc; border-radius: 6px; overflow: hidden; }
+.comp .cpic img { max-width: 76px; max-height: 50px; }
+.comp .cpic .crop { display: block; width: 72px; height: 50px; background-size: 221px auto; background-position: -10px -27px; }
 .comp .meta { display: flex; flex-direction: column; min-width: 0; font-size: 12px; color: var(--muted); }
 .comp .meta b { color: var(--ink); font-size: 13.5px; }
 .comp .contains { color: var(--pink); }
@@ -460,8 +460,8 @@ body:has(.splitter.active) iframe, body:has(.splitter.active) .excalidraw { poin
 .rp-use .t { display: flex; flex-direction: column; min-width: 0; }
 .rp-use .t b, .rp-use .t small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rp-use small { color: var(--muted); }
-.rp-pv { display: grid; grid-template-columns: 96px 1fr; gap: 10px; align-items: center; margin-top: 10px; }
-.rp-pv .pv { height: 60px; display: grid; place-items: center; background: #fafafc; border-radius: 6px; }
-.rp-pv .pv img { max-width: 90px; max-height: 54px; }
+.rp-pv { display: grid; grid-template-columns: 110px 1fr; gap: 10px; align-items: center; margin-top: 10px; }
+.rp-pv .cpic { height: 60px; display: grid; place-items: center; background: #fafafc; border-radius: 6px; }
+.rp-pv .cpic img { max-width: 90px; max-height: 54px; }
 .hint.bad { color: #c92a2a; }
 .ov-comp span { position: absolute; top: -21px; left: -2px; background: var(--pink); color: #fff; font-size: 11.5px; font-weight: 600; padding: 2px 7px; border-radius: 5px; white-space: nowrap; }

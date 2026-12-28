@@ -7,7 +7,7 @@ import { outline, entryOf, refOf, rowFor } from "./outline.js";
 import { openScene, generatedScene, computeSave, filesToWrite, changedIds, plainCanvas, PAGE, page } from "./editing.js";
 import { compileDeck, parseRef } from "../../src/deck/compile.js";
 import { fromScene, openSlide, componentRef, componentOfRef } from "../../src/deck/edit.js";
-import { makeComponent, placeComponent, resetCopy, overridesOf, detachCopy, renameComponent, deleteComponent, usesOf, slidesShowing, findRepeats, applyRepeats } from "../../src/deck/components.js";
+import { makeComponent, placeComponent, resetCopy, overridesOf, placedHere, detachCopy, renameComponent, deleteComponent, usesOf, slidesShowing, findRepeats, applyRepeats } from "../../src/deck/components.js";
 import { componentSize } from "../../src/deck/compile.js";
 import { Components, MakeDialog, DeleteDialog, RepeatsDialog, filesChanged } from "./Components.jsx";
 import { addStep, deleteStep } from "../../src/deck/steps.js";
@@ -706,7 +706,7 @@ export default function App() {
     const by = new Map(vs.els.map((x) => [x.id, x])), tags = vs.sel.map((id) => by.get(id)?.customData?.excalideck?.use);
     if (tags.some((t) => !t) || new Set(tags.map((t) => t.i)).size !== 1) return null;
     const { i, c: comp } = tags[0], ref = e.ref;
-    let own = true; try { resetCopy(deck, ref, i); } catch { own = false; }
+    const own = placedHere(deck, ref, i);
     return { i, c: comp, own, over: own ? overridesOf(deck, ref, i) : [] };
   }, [vs?.sel.join(), vs?.ver, vs?.ld, deck, e?.ref]);
   const makeCount = useMemo(() => {
