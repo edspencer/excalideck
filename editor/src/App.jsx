@@ -15,6 +15,7 @@ import { addSlide, duplicateBlock, deleteRow, renameSlide, renameSection, moveBl
 import { explainAll } from "./words.js";
 import { Animate } from "./Animate.jsx";
 import { drawThumbs } from "./thumbs.js";
+import { asImage, newPictures } from "./pictures.js";
 import { Nav, Menu, VIEWS } from "./Nav.jsx";
 import { Splitter, useWidth, useWindowWidth, CANVAS_MIN } from "./Splitter.jsx";
 import { I } from "./icons.jsx";
@@ -205,8 +206,10 @@ export default function App({ store }) {
     const a = api.current, e = ed.current;
     if (!a || !e || e.readOnly || (!e.dirty && !prefer)) return;
     if (session.error) { setStatus({ kind: "paused", text: `The deck's files don't read right now, so saving is paused: ${session.error}` }); return; }
-    const v0 = versum(a.getSceneElementsIncludingDeleted()), canvas = a.getSceneElements();
     setStatus({ kind: "saving" });
+    if (!(await storePictures(a, e))) return schedule(300);
+    if (ed.current !== e) return; // another slide was opened meanwhile
+    const v0 = versum(a.getSceneElementsIncludingDeleted()), canvas = a.getSceneElements();
     const three = e.external || prefer;
     let res;
     try {
@@ -253,6 +256,25 @@ export default function App({ store }) {
     else schedule();
     if (res.report.alsoChanges?.length && !three) e.also = res.report.alsoChanges;
     bump();
+  }
+  /** Put new pictures on the canvas into the deck's images/. False if it should be tried again in a moment. */
+  async function storePictures(a, e) {
+    const found = newPictures(a.getSceneElements(), a.getFiles(), session.images), had = new Set(e.opened.elements.map((x) => x.fileId));
+    for (const id of found.keys()) if (had.has(id)) found.delete(id); // the slide came with it missing: nothing to store
+    if (!found.size) return true;
+    if ([...found.values()].includes(null) && (e.waits = (e.waits ?? 0) + 1) < 20) return false; // still being read
+    const names = new Map();
+    for (const [id, file] of found) if (file) {
+      const { name, blob } = await asImage(file);
+      try { await session.addImage(name, blob); } catch (err) { throw new Error(`Not saved: couldn't store a picture (${err.message})`); }
+      names.set(id, name);
+    }
+    e.waits = 0;
+    if (ed.current !== e) return true;
+    if (pointer.current || busyCanvas(a.getAppState())) return false; // it's stored; name it once the canvas is still
+    a.addFiles([...names].map(([id, name]) => ({ ...found.get(id), id: name, mimeType: session.images.get(name).mimeType, dataURL: session.images.get(name).dataURL })));
+    a.updateScene({ elements: a.getSceneElementsIncludingDeleted().map((x) => (names.has(x.fileId) ? { ...x, fileId: names.get(x.fileId), status: "saved", version: x.version + 1 } : x)), captureUpdate: NEVER });
+    return true;
   }
   const mapSel = (sel, renamed) => { const m = new Map(renamed); return Object.fromEntries(Object.keys(sel || {}).map((id) => [m.get(id) ?? m.get(id.replace(/\.t$/, "")) ?? id, true])); };
   const unsavedT = useRef(0);
