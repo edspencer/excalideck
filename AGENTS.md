@@ -9,7 +9,7 @@ library/        the deck library page (`excalideck library`): the player in an i
 editor/         the slide editor (React + Excalidraw), built by `npm run build:editor` into editor/dist. It, the library
                 and the player are pages of one app at one address, each naming its deck as ?deck=<library id>
 src/store/      how those pages reach decks: index.js says what a store must do, server.js is this machine's decks through
-                the local server. A page never calls an /api/ path itself. test/store-checks.mjs runs on every store
+                the local server, browser.js decks kept in the browser (IndexedDB; not used by the CLI). A page never calls an /api/ path itself. test/store-checks.mjs runs on every store
 src/scene.js    shared by player and CLI: load .excalidraw → slides, element keys, match() between slides
 src/check.js    layout lint + transition report (pure Node)
 src/metrics.js  measured glyph widths for the bundled fonts, so Node can size text without a canvas

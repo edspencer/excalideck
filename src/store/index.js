@@ -20,9 +20,20 @@
 //                           page too), and once on connecting. Returns a function that stops it. Without it, a change
 //                           from elsewhere is found out about when a write comes back stale
 //   convert(id)             make a deck folder of an .excalidraw deck. Resolves to the new deck's id
+//   create({ name, files, images })
+//                           a new deck, with one empty slide unless it's given { path: text } and { name: Blob }.
+//                           Resolves to its id. Throws if it doesn't read as a deck
+//   rename(id, name), remove(id)
 //
 // test/store.test.mjs runs the same checks against each store.
 import { ServerStore } from "./server.js";
 
-/** This page's store. */
-export const openStore = async () => new ServerStore();
+/**
+ * This page's store: the local server's decks, or, on a page that says
+ * `<meta name="excalideck-store" content="browser">`, the ones kept in this browser.
+ */
+export async function openStore() {
+  const kind = globalThis.document?.querySelector('meta[name="excalideck-store"]')?.content;
+  if (kind === "browser") return new (await import("./browser.js")).BrowserStore();
+  return new ServerStore();
+}
