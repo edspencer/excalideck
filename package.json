@@ -64,6 +64,7 @@
     "@edspencer/cli-conformance": "^0.2.1",
     "@excalidraw/excalidraw": "0.18.1",
     "@vitejs/plugin-react": "4.7.0",
+    "fake-indexeddb": "^6.2.9",
     "react": "18.3.1",
     "react-dom": "18.3.1",
     "vite": "6.4.1"

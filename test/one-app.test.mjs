@@ -132,3 +132,56 @@ test("a picture put on a slide is stored in the deck, and is there after a reloa
     assert.equal(await page.evaluate(() => { const a = window.__exd.api, f = a.getFiles(); return a.getSceneElements().filter((e) => e.type === "image" && f[e.fileId]).length; }), 2);
   } finally { await browser.close(); await l.close(); rmSync(dir, { recursive: true, force: true }); }
 });
+
+/** A context whose pages keep their decks in the browser, as the hosted pages do. */
+async function hosted(browser) {
+  const context = await browser.newContext({ viewport: { width: 1300, height: 800 } });
+  await context.route(/\/(library|editor|player)\/(index\.html)?(\?|$)/, async (route) => {
+    const r = await route.fetch();
+    await route.fulfill({ response: r, body: (await r.text()).replace("<head>", '<head><meta name="excalideck-store" content="browser">') });
+  });
+  await context.route("**/api/**", (route) => route.abort()); // there's no server to ask
+  return context;
+}
+const makeDeck = (page, name) => page.evaluate(async (n) => {
+  const { openStore } = await import("/src/store/index.js");
+  return (await openStore()).create({ name: n, files: { "deck.exd": "excalideck 1\nsize 1600x900\nbackground #ffffff\n\none\ntwo\n", "slides/one.exd": 'slide "One"\nrect left "Left" 100,100 300x200\nrect right "Right" 900,100 300x200\n', "slides/two.exd": 'slide "Two"\nrect b "Box" 100,100 400x200\n' } });
+}, name);
+
+for (const engine of ["chromium", "firefox", "webkit"]) {
+  const missing = skip || !existsSync(pw[engine].executablePath()) ? skip || `needs Playwright's ${engine}` : false;
+  test(`decks kept in the browser (${engine}): library, editor and Present, and two tabs merging`, { skip: missing }, async () => {
+    const { server } = createServer({ root: ROOT, version: "0.0.0", library: { config: { folders: [], decks: [] } } });
+    const l = await listen(server, 0);
+    let browser;
+    try {
+      browser = await pw[engine].launch();
+      const context = await hosted(browser), page = await context.newPage(), errors = [];
+      context.on("weberror", (e) => errors.push(e.error().message));
+      const opened = (p) => p.waitForFunction(() => window.__exd?.ed.current?.opened);
+      const nudge = (p, id, x) => p.evaluate(([i, to]) => { const a = window.__exd.api; a.updateScene({ elements: a.getSceneElements().map((e) => (e.id === i ? { ...e, x: e.x + to, version: e.version + 1 } : e)) }); }, [id, x]);
+      const text = (p) => p.evaluate(() => window.__exd.session.texts["slides/one.exd"]);
+      await page.goto(`${l.base}/library/`);
+      const id = await makeDeck(page, "My talk");
+      await page.goto(`${l.base}/library/?deck=${id}`);
+      await page.waitForFunction(() => document.querySelectorAll("#tree .row").length === 2);
+      assert.equal((await page.textContent("#deck")).trim(), "My talk");
+      await page.click("#edit"); await opened(page);
+      const other = await context.newPage();
+      await other.goto(`${l.base}/editor/?deck=${id}`); await opened(other);
+      // each tab moves a different shape, one after the other: both end up with both
+      await nudge(page, "left", 50);
+      await page.waitForFunction(() => /150,100/.test(window.__exd.session.texts["slides/one.exd"]));
+      await nudge(other, "right", -100);
+      for (const p of [page, other]) await p.waitForFunction(() => /150,100/.test(window.__exd.session.texts["slides/one.exd"]) && /800,100/.test(window.__exd.session.texts["slides/one.exd"]));
+      assert.equal(await text(page), await text(other));
+      await other.close();
+      await page.click(".top .btn.primary");
+      const player = await (await page.waitForSelector(".present iframe")).contentFrame();
+      await player.waitForFunction(() => window.__deck?.count === 2);
+      await page.reload(); await opened(page);
+      assert.match(await text(page), /150,100/);
+      assert.deepEqual(errors, []);
+    } finally { await browser?.close(); await l.close(); }
+  });
+}
