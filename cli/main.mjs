@@ -50,7 +50,7 @@ Usage: excalideck [serve] [deck.excalidraw] [options]
                     you go. Given an .excalidraw file, it offers to convert it into a folder beside it first.
   library           every deck in your library, with a picker down the right. The library is the folders and
                     decks in ~/.excalideck/config.json; \`library <folder>…\` shows those folders instead.
-  add <path>        put a folder (every .excalidraw under it) or one deck in the library. --name to name it.
+  add <path>        put a folder (every deck under it) or one deck in the library. --name to name it.
   remove <name>     take a folder or deck out of the library (the files stay where they are).
   decks [--json]    list the library.
   new <name>        start a talk: writes <name>.mjs, a script that builds <name>.excalidraw.
@@ -94,7 +94,7 @@ number and every shape's wobble; the .excalidraw file itself is never changed.
 `;
 const LIBRARY_USAGE = `Usage: excalideck library [folder…] [--port <n>] [-o|--open] [-q|--quiet]
 `;
-const ADD_USAGE = `Usage: excalideck add <folder|deck.excalidraw> [--name <name>]
+const ADD_USAGE = `Usage: excalideck add <folder|deck folder|deck.excalidraw> [--name <name>]
 `;
 const REMOVE_USAGE = `Usage: excalideck remove <name|path>
 `;
@@ -108,7 +108,8 @@ It serves a page with the deck on the left, in the same player, keys and live re
 its overview down the right: the slides as a tree (from each frame's customData.excalideck depth and series), in
 four views that ⌥1–⌥4 switch between. Click a slide to go there. Click the deck's name for the deck chooser, every
 deck in your library, like Localidraw's canvas picker. A deck's link, /library/?deck=<id>, opens it again; ▶
-presents it on its own, full window. \\ shows or hides the sidebar and / finds a deck.
+presents it on its own, full window; Edit opens it in the slide editor (an .excalidraw file is offered a conversion
+to a deck folder first). \\ shows or hides the sidebar and / finds a deck.
 
 The library is ~/.excalideck/config.json, which \`add\` and \`remove\` edit and which you can edit by hand:
 
@@ -117,7 +118,8 @@ The library is ~/.excalideck/config.json, which \`add\` and \`remove\` edit and 
     "decks":   [{ "path": "/Users/you/talks/intro.excalidraw", "name": "intro" }]
   }
 
-A folder brings in every .excalidraw file under it (not dot-folders or node_modules); a deck is one file. Changes
+A folder brings in every deck under it: each .excalidraw file and each deck folder (one with a deck.exd), not
+dot-folders or node_modules. A deck is one .excalidraw file or one deck folder. Changes
 show up in a running library within a few seconds. Folders named on the command line replace the config for that run.
 
   --port <n>        the port to serve on (default ${DEFAULT_PORT})
@@ -367,12 +369,13 @@ async function cmdLibrary(args) {
   let library, label;
   if (parsed.positionals.length) {
     // Folders on the command line: a library of just those, for this run. The config isn't read or written.
-    const folders = parsed.positionals.map((f) => {
+    const entries = parsed.positionals.map((f) => {
       const dir = resolve(f);
       if (!existsSync(dir) || !statSync(dir).isDirectory()) throw new UsageError(`no such folder: ${f}`);
       return { path: dir };
     });
-    library = { config: { folders, decks: [] } };
+    // a deck folder named here is one deck, not a folder to look through
+    library = { config: { folders: entries.filter((e) => !isDeckDir(e.path)), decks: entries.filter((e) => isDeckDir(e.path)) } };
     label = parsed.positionals.join(", ");
   } else {
     const file = configFile();

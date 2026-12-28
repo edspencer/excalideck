@@ -1,16 +1,17 @@
 // The deck library behind `excalideck library`: the decks listed in ~/.excalideck/config.json, the way Localidraw
-// lists canvases from ~/.localidraw/config.json. An entry is a folder (every .excalidraw file under it is a deck) or
-// one deck file, so a library can gather decks from several repos.
+// lists canvases from ~/.localidraw/config.json. An entry is a folder (every deck under it: each .excalidraw file, and
+// each deck folder, one with a deck.exd) or one deck, so a library can gather decks from several repos.
 //
 //   { "folders": [{ "path": "/Users/you/code/diagrams", "name": "diagrams" }],
 //     "decks":   [{ "path": "/Users/you/talks/intro.excalidraw", "name": "intro" }] }
 //
 // Every deck gets an id: `<folder name>/<path inside it>` for a folder's decks, `<name>` for a deck listed on its
-// own. The id is what the library's URLs carry (`/?deck=<id>`), and the server only serves a file that some id names.
-// Reading is all it does for now. Editing a deck later would be a PUT on the same id (see server.mjs).
+// own. The id is what the library's URLs carry (`/?deck=<id>`), and the server only serves a deck that some id names.
+// Editing one starts the slide editor on it (POST /api/edit/<id>, see server.mjs).
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, relative, resolve, sep } from "node:path";
 import { home } from "./paths.mjs";
+import { isDeckDir } from "../src/deck/node.js";
 
 export const configFile = () => join(home(), "config.json");
 
@@ -44,7 +45,7 @@ export function writeConfig(config, file = configFile()) {
 }
 
 const expand = (p) => resolve(p.replace(/^~(?=$|\/)/, process.env.HOME ?? "~"));
-const slug = (s) => s.replace(/\.excalidraw$/, "").replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").toLowerCase() || "deck";
+const slug = (s) => s.replace(/\.(excalidraw|deck)$/, "").replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").toLowerCase() || "deck";
 
 /** Gives every entry a usable, unique name: its own if it has one, else its file or folder name. */
 function named(config) {
@@ -59,7 +60,10 @@ function named(config) {
   return { folders: config.folders.map(give), decks: config.decks.map(give) };
 }
 
-/** Every .excalidraw file under `dir`, as paths relative to it. Skips dot-folders, dotfiles and node_modules. */
+/**
+ * Every deck under `dir`, as paths relative to it: .excalidraw files, and deck folders (a folder with a deck.exd is
+ * one deck: what's inside it isn't looked through). Skips dot-folders, dotfiles and node_modules.
+ */
 export function scan(dir, depth = 0, prefix = "") {
   let entries;
   try { entries = readdirSync(join(dir, prefix), { withFileTypes: true }); } catch { return []; }
@@ -67,13 +71,14 @@ export function scan(dir, depth = 0, prefix = "") {
   for (const e of entries) {
     if (e.name.startsWith(".")) continue;
     const rel = prefix ? `${prefix}/${e.name}` : e.name;
-    if (e.isDirectory()) { if (!SKIP.has(e.name) && depth < MAX_DEPTH) out.push(...scan(dir, depth + 1, rel)); }
+    if (e.isDirectory()) { if (isDeckDir(join(dir, rel))) out.push(rel); else if (!SKIP.has(e.name) && depth < MAX_DEPTH) out.push(...scan(dir, depth + 1, rel)); }
     else if (e.isFile() && e.name.endsWith(".excalidraw")) out.push(rel);
   }
   return out.sort((a, b) => a.localeCompare(b));
 }
 
-const deckName = (rel) => basename(rel).replace(/\.excalidraw$/, "");
+const deckName = (rel) => basename(rel).replace(/\.(excalidraw|deck)$/, "");
+const isDeck = (p) => isFile(p) || isDeckDir(p);
 
 /**
  * The library as the picker shows it: one group for the decks listed on their own, then one per folder. Each
@@ -85,42 +90,42 @@ export function listLibrary(config, file = configFile()) {
   const groups = [];
   if (decks.length) {
     groups.push({ name: "decks", path: null, kind: "decks", missing: false,
-      decks: decks.map((d) => ({ id: d.name, name: deckName(d.abs), dir: "", path: d.abs, missing: !isFile(d.abs) })) });
+      decks: decks.map((d) => ({ id: d.name, name: deckName(d.abs), dir: "", path: d.abs, folder: isDeckDir(d.abs), missing: !isDeck(d.abs) })) });
   }
   for (const f of folders) {
     const missing = !isDir(f.abs);
     groups.push({ name: f.name, path: f.abs, kind: "folder", missing,
       decks: missing ? [] : scan(f.abs).map((rel) => {
         const dir = rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : "";
-        return { id: `${f.name}/${rel}`, name: deckName(rel), dir, path: join(f.abs, rel) };
+        return { id: `${f.name}/${rel}`, name: deckName(rel), dir, path: join(f.abs, rel), folder: !rel.endsWith(".excalidraw") };
       }).sort((a, b) => (a.dir === b.dir ? a.name.localeCompare(b.name) : !a.dir ? -1 : !b.dir ? 1 : a.dir.localeCompare(b.dir))) });
   }
   return { config: file, groups };
 }
 
-/** The file a deck id names, or undefined. Only ever a listed deck, or an .excalidraw file inside a listed folder. */
+/** The deck a deck id names, or undefined. Only ever a listed deck, or an .excalidraw file or deck folder inside a listed folder. */
 export function resolveDeckId(config, id) {
   if (typeof id !== "string" || !id || id.includes("\0")) return undefined;
   const { folders, decks } = named(config);
   const single = decks.find((d) => d.name === id);
-  if (single) return isFile(single.abs) ? single.abs : undefined;
+  if (single) return isDeck(single.abs) ? single.abs : undefined;
   const cut = id.indexOf("/");
-  if (cut < 0 || !id.endsWith(".excalidraw")) return undefined;
+  if (cut < 0) return undefined;
   const folder = folders.find((f) => f.name === id.slice(0, cut));
   if (!folder) return undefined;
   const rel = id.slice(cut + 1);
   if (rel.split("/").some((part) => !part || part.startsWith("."))) return undefined; // no .., no dot-folders
   const file = resolve(folder.abs, rel);
   if (!file.startsWith(folder.abs + sep) || relative(folder.abs, file).startsWith("..")) return undefined;
-  return isFile(file) ? file : undefined;
+  return (file.endsWith(".excalidraw") && isFile(file)) || isDeckDir(file) ? file : undefined;
 }
 
 /** `excalideck add <path>`: a folder or a deck. Returns the entry added. Throws if it's already there. */
 export function addEntry(config, path, name) {
   const abs = resolve(path);
   if (!existsSync(abs)) throw new Error(`no such file or folder: ${path}`);
-  const kind = statSync(abs).isDirectory() ? "folders" : "decks";
-  if (kind === "decks" && !abs.endsWith(".excalidraw")) throw new Error(`${path} isn't an .excalidraw file or a folder`);
+  const kind = statSync(abs).isDirectory() && !isDeckDir(abs) ? "folders" : "decks"; // a deck folder is one deck
+  if (kind === "decks" && !abs.endsWith(".excalidraw") && !isDeckDir(abs)) throw new Error(`${path} isn't an .excalidraw file, a deck folder or a folder`);
   if (name !== undefined && !NAME_RE.test(name)) throw new Error(`a name is letters, digits, - and _ (got ${name})`);
   const all = [...config.folders, ...config.decks];
   if (all.some((e) => expand(e.path) === abs)) throw new Error(`${path} is already in the library`);

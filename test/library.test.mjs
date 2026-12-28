@@ -125,6 +125,46 @@ test("the library server lists decks, serves them by id, and nothing else", asyn
 });
 
 
+test("a deck folder is one deck: listed, served compiled, opened in the editor; what's inside it isn't scanned", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "excalideck-lib-"));
+  const home = mkdtempSync(join(tmpdir(), "excalideck-home-"));
+  const put = (rel, body) => { mkdirSync(join(dir, rel, ".."), { recursive: true }); writeFileSync(join(dir, rel), body); };
+  put("talks/A.excalidraw", DECK);
+  put("talks/demo.deck/deck.exd", "excalideck 1\nsize 1600x900\nbackground #ffffff\n\nfirst\n");
+  put("talks/demo.deck/slides/first.exd", 'slide "First"\nrect box "Hello" 100,100 200x100\n');
+  put("talks/demo.deck/inside.excalidraw", DECK); // part of the deck folder, not a deck of its own
+  put("talks/plain/notes.md", "# a folder without a deck.exd is looked through");
+  try {
+    assert.deepEqual(scan(join(dir, "talks")), ["A.excalidraw", "demo.deck"]);
+    const config = { folders: [{ path: join(dir, "talks") }], decks: [] };
+    const listed = listLibrary(config).groups[0].decks;
+    assert.deepEqual(listed.map((d) => [d.id, d.name, d.folder]), [["talks/A.excalidraw", "A", false], ["talks/demo.deck", "demo", true]]);
+    assert.equal(resolveDeckId(config, "talks/demo.deck"), join(dir, "talks/demo.deck"));
+    assert.equal(resolveDeckId(config, "talks/plain"), undefined, "a plain folder isn't a deck");
+    assert.equal(resolveDeckId(config, "talks/demo.deck/inside.excalidraw"), join(dir, "talks/demo.deck/inside.excalidraw"), "still inside the listed folder");
+    // added on its own, a deck folder is one deck
+    const c2 = { folders: [], decks: [] };
+    assert.equal(addEntry(c2, join(dir, "talks/demo.deck")).kind, "deck");
+    assert.equal(resolveDeckId(c2, "demo"), join(dir, "talks/demo.deck"));
+    const configFile = join(home, "config.json");
+    writeFileSync(configFile, JSON.stringify(config));
+    const { server } = createServer({ root: ROOT, version: "0.0.0", library: { configFile } });
+    const l = await listen(server, 0);
+    try {
+      const scene = await (await fetch(`${l.base}/deck/talks/demo.deck`)).json();
+      assert.ok(scene.elements.some((e) => e.type === "frame"), "compiled to slides");
+      const post = (id, headers = { "x-excalideck": "1" }) => fetch(`${l.base}/api/edit/${id}`, { method: "POST", headers });
+      assert.equal((await post("talks/demo.deck", {})).status, 403, "only the library's own page");
+      assert.equal((await post("talks/plain")).status, 404);
+      const { url } = await (await post("talks/demo.deck")).json();
+      assert.match(url, /^http:\/\/127\.0\.0\.1:\d+\/editor\/$/);
+      assert.equal((await (await post("talks/demo.deck")).json()).url, url, "one editor per deck");
+      const deck = await (await fetch(new URL("/api/deck", url))).json();
+      assert.ok(deck.files["slides/first.exd"].text.includes("Hello"));
+    } finally { await l.close(); }
+  } finally { rmSync(dir, { recursive: true, force: true }); rmSync(home, { recursive: true, force: true }); }
+});
+
 test("the sidebar's overview shows the deck as a tree with thumbnails, and clicking a slide goes there", { skip: !pw && "needs Playwright" }, async () => {
   const dir = mkdtempSync(join(tmpdir(), "excalideck-ov-"));
   const d = new Deck();

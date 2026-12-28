@@ -6,6 +6,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { isDeckDir, readDeckText } from "./deck-source.mjs";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { listLibrary, readConfig, resolveDeckId } from "./library.mjs";
+import { createEditor } from "./edit.mjs";
 
 const MIME = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8",
@@ -30,6 +31,16 @@ export function createServer(o) {
   const folder = o.deckFile && isDeckDir(o.deckFile); // a deck folder is compiled to .excalidraw on each request
   const deckDir = o.deckFile ? (folder ? resolve(o.deckFile) : dirname(resolve(o.deckFile))) : undefined;
   let inflight = 0;
+  const editors = new Map(), closers = []; // library mode: deck path → its editor's URL (a promise)
+  const editorFor = (file) => {
+    if (!editors.has(file)) {
+      const editor = createEditor({ start: file, version: o.version });
+      const { server: s } = createServer({ root: o.root, version: o.version, editor });
+      s.unref(); // the library keeps the process going, not its editors
+      editors.set(file, listen(s, 0).then((l) => { closers.push(() => { editor.close(); s.close(); }); return `${l.base}/editor/`; }, (err) => { editors.delete(file); throw err; }));
+    }
+    return editors.get(file);
+  };
   const server = http.createServer((req, res) => {
     inflight++;
     res.on("close", () => inflight--);
@@ -62,7 +73,20 @@ export function createServer(o) {
         if (req.method !== "GET" && req.method !== "HEAD") return send(405, "text/plain", "method not allowed");
         const file = resolveDeckId(config, p.slice("/deck/".length));
         if (!file) return send(404, "text/plain", "not in the library");
+        if (isDeckDir(file)) {
+          try { return send(200, MIME[".excalidraw"], readDeckText(file)); }
+          catch (err) { return send(500, "text/plain", `can't read the deck: ${err.message}`); }
+        }
         return send(200, MIME[".excalidraw"], readFileSync(file));
+      }
+      // Edit a deck: the slide editor on it, on a port of its own (one per deck, kept while the library runs)
+      if (p.startsWith("/api/edit/")) {
+        const host = String(req.headers.host || "").replace(/:\d+$/, "");
+        if (req.method !== "POST" || req.headers["x-excalideck"] !== "1" || !["127.0.0.1", "localhost", "[::1]"].includes(host)) return json(403, { error: "forbidden" });
+        const file = resolveDeckId(config, p.slice("/api/edit/".length));
+        if (!file) return json(404, { error: "not in the library" });
+        editorFor(file).then((url) => json(200, { url }), (err) => json(500, { error: err.message }));
+        return;
       }
     }
 
@@ -85,6 +109,7 @@ export function createServer(o) {
     if (!existsSync(fsPath) || !statSync(fsPath).isFile()) return send(404, "text/plain", "not found");
     send(200, MIME[extname(fsPath)] ?? "application/octet-stream", readFileSync(fsPath));
   });
+  server.on("close", () => { for (const c of closers.splice(0)) c(); });
   server.on("connection", (s) => s.unref()); // a kept-alive browser connection mustn't hold a stopping process open
   return { server, get inflight() { return inflight; } };
 }

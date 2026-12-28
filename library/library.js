@@ -32,6 +32,18 @@ if (stored(CLOSED)) document.body.classList.add("closed");
 for (const b of document.querySelectorAll(".close")) b.onclick = () => setOpen(false);
 $("#open").onclick = () => setOpen(true);
 $("#present").onclick = () => current && open(playerUrl(current), "_blank");
+// Edit: the slide editor on this deck, in a tab of its own (a deck folder opens as it is; an .excalidraw file is
+// offered a conversion to a deck folder beside it first, which then shows up in the library too)
+$("#edit").onclick = async () => {
+  if (!current) return;
+  const tab = open("", "_blank"); // now, while it's still the click: a tab opened after the await would be blocked
+  try {
+    const r = await fetch(`/api/edit/${enc(current)}`, { method: "POST", headers: { "x-excalideck": "1" } });
+    const doc = await r.json();
+    if (!r.ok) throw new Error(doc.error || r.statusText);
+    if (tab) tab.location = doc.url; else location.href = doc.url;
+  } catch (err) { tab?.close(); alert(`Can't open the editor: ${err.message}`); }
+};
 
 /** Shows the deck chooser (a page below the overview) or goes back up to the overview. */
 function picking(on) {
@@ -57,7 +69,7 @@ function render() {
       rows += `<a class="deck${d.id === current ? " on" : ""}${d.missing ? " gone" : ""}" href="?deck=${esc(encodeURIComponent(d.id))}"
         data-id="${esc(d.id)}" title="${esc(d.path)}">${esc(d.name)}</a>`;
     }
-    if (!rows && !g.missing) rows = `<div class="sub">no .excalidraw files here</div>`;
+    if (!rows && !g.missing) rows = `<div class="sub">no decks here</div>`;
     const where = g.missing ? `missing: ${tilde(g.path)}` : g.kind === "decks" ? "listed on their own" : tilde(g.path);
     return `<section class="group${g.missing ? " missing" : ""}"><h3>${esc(g.name)} <small title="${esc(g.path ?? "")}">${esc(where)}</small></h3>${rows}</section>`;
   }).join("") || `<div class="sub">${q ? "nothing matches" : ""}</div>`;
@@ -226,8 +238,8 @@ function show(id, push) {
   if (push) history.pushState(null, "", `?deck=${encodeURIComponent(id)}`);
   const d = groups.flatMap((g) => g.decks).find((x) => x.id === id);
   document.title = d ? `${d.name} · excalideck` : "excalideck library";
-  $("#deck span").textContent = d?.name ?? id.split("/").pop().replace(/\.excalidraw$/, "");
-  $("#present").disabled = !id;
+  $("#deck span").textContent = d?.name ?? id.split("/").pop().replace(/\.(excalidraw|deck)$/, "");
+  $("#present").disabled = $("#edit").disabled = !id;
   $("#empty").hidden = true;
   deck = null; paint(false);
   frame?.remove();
@@ -248,7 +260,7 @@ function emptyState(doc) {
   const none = !doc.groups.length;
   el.innerHTML = none ? `<div><h1>No decks yet</h1>
       <p>The library lists the folders and decks in <code>${esc(doc.config ?? "~/.excalideck/config.json")}</code>.</p>
-      <pre>excalideck add ~/code/diagrams          # every .excalidraw under it
+      <pre>excalideck add ~/code/diagrams          # every deck under it
 excalideck add "~/talks/Intro.excalidraw"  # one deck</pre></div>`
     : `<div><h1>Pick a deck</h1><p>Choose one on the right, or press <code>/</code> to find one.</p></div>`;
   picking(true);
