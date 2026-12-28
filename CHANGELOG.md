@@ -1,5 +1,13 @@
 # excalideck
 
+## 0.10.0
+
+### Minor Changes
+
+- [#37](https://github.com/edspencer/excalideck/pull/37) [`4b8b2f3`](https://github.com/edspencer/excalideck/commit/4b8b2f31f26a0599284769f65c75f0a6f55fd130) Thanks [@edspencer](https://github.com/edspencer)! - `excalideck library --host <address>` puts the library on your network, for a server at home, and `--allow-host <names>` (or `EXCALIDECK_ALLOW_HOST`) lists the names it answers to. There's no login. It still listens on 127.0.0.1 only unless told otherwise. The repo has a `Dockerfile` for it, with the decks in one mounted folder.
+
+- [#39](https://github.com/edspencer/excalideck/pull/39) [`b170b42`](https://github.com/edspencer/excalideck/commit/b170b4288184286f8f9ef37521a0fc39e30430f0) Thanks [@edspencer](https://github.com/edspencer)! - The library's new **New** button makes a deck in one of your library's folders and opens it in the editor. It never replaces anything that's there.
+
 ## 0.9.0
 
 ### Minor Changes
