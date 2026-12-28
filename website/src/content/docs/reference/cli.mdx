@@ -8,7 +8,7 @@ import { DEFAULT_PORT } from '../../../site.mjs';
 ```
 excalideck [serve] [deck.excalidraw] [--port <n>] [-o] [-q]
 excalideck edit <deck folder|deck.excalidraw> [--port <n>] [-o] [-q]
-excalideck library [folder…] [--port <n>] [-o] [-q]
+excalideck library [folder…] [--port <n>] [--host <address>] [--allow-host <names>] [-o] [-q]
 excalideck add <folder|deck> [--name <name>] · remove <name|path> · decks [--json]
 excalideck new <name> · build <talk.mjs> · dev <talk.mjs|deck.excalidraw>
 excalideck check <deck.excalidraw> [--json] [--verbose]
@@ -49,6 +49,8 @@ the command that does take it.
 | Option | Commands | |
 |---|---|---|
 | `--port <n>` | `serve`, `edit`, `dev`, `library` | the port to serve on (default <code>{DEFAULT_PORT}</code>) |
+| `--host <address>` | `library` | the address to listen on (default `127.0.0.1`, this machine only). `0.0.0.0` is every network it's on. There's no login ([On a home server](/home-server/)) |
+| `--allow-host <names>` | `library` | names it answers to besides this machine's own, with commas between |
 | `-o`, `--open` | `serve`, `edit`, `dev`, `library` | open it in your browser once it answers |
 | `-q`, `--quiet` | `serve`, `edit`, `library` | print only the first line, `excalideck <version>: <url>` |
 | `--name <name>` | `add` | what to call the folder or deck in the library |
@@ -78,10 +80,11 @@ questions as his other local tools. While `serve` runs, `GET /api/health` and `G
 `~/.excalideck/runtime.json` says where it is. Presenting holds nothing a restart would lose, so `busy` is never true:
 it exits `0` while one is presenting, and `3` when none is.
 
-`serve` listens on 127.0.0.1 only. There is no `--host`.
+Everything listens on 127.0.0.1 only, unless `library` is given `--host`.
 
 ## Environment
 
 | Variable | |
 |---|---|
+| `EXCALIDECK_ALLOW_HOST` | the same as `library --allow-host` |
 | `EXCALIDECK_HOME` | where `runtime.json` and the library's `config.json` live, instead of `~/.excalideck` |

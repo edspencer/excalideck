@@ -98,12 +98,12 @@ A running library reads the config on every request, so a change shows up in the
 | `decks [--json]` | list the library, with each deck's id |
 
 The server only hands out decks the library names: a listed deck, or an `.excalidraw` file or deck folder inside a
-listed folder. Like `serve`, it listens on 127.0.0.1 only.
+listed folder. It listens on 127.0.0.1 only, unless you [put it on your network](/home-server/).
 
 The library, the editor and the player are pages at one address, and each names its deck in the link:
 `/library/?deck=<id>`, `/editor/?deck=<id>` and `/player/?deck=<id>`. They work through a local proxy too, at any name
-under `.localhost`, such as `https://excalideck.localhost`. Any other name is refused, so a website can't point its
-own name at your machine to read your decks.
+under `.localhost`, such as `https://excalideck.localhost`. Any other name is refused unless you give it with
+`--allow-host`, so a website can't point its own name at your machine to read your decks.
 
 ## Editing
 

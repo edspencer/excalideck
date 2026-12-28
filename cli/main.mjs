@@ -4,6 +4,7 @@
 import { existsSync, readFileSync, readdirSync, statSync, watch, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { isIP } from "node:net";
 import { spawn } from "node:child_process";
 import { check, formatReport } from "../src/check.js";
 import { EXIT } from "../src/contract/exit-codes.js";
@@ -72,7 +73,7 @@ Options:
 Player keys: → next · ← back · 1-9 jump · O overview · R replay · T/A other transitions and appear styles ·
 S slow motion · L load another file · F full screen · ? all keys.
 
-It listens on 127.0.0.1 only, and reads the deck from disk: nothing is uploaded anywhere. While it runs,
+It listens on 127.0.0.1 only (\`library\` can be told otherwise), and reads the deck from disk: nothing is uploaded anywhere. While it runs,
 ~/.excalideck/runtime.json says where it is. Docs: https://excalideck.edspencer.net
 `;
 
@@ -92,7 +93,7 @@ is saved into the deck's text files as you make it, and a change made to the fil
 another editor) shows up in place. An .excalidraw file is converted into a new folder beside it, keeping every
 number and every shape's wobble; the .excalidraw file itself is never changed.
 `;
-const LIBRARY_USAGE = `Usage: excalideck library [folder…] [--port <n>] [-o|--open] [-q|--quiet]
+const LIBRARY_USAGE = `Usage: excalideck library [folder…] [--port <n>] [--host <address>] [--allow-host <names>] [-o|--open] [-q|--quiet]
 `;
 const ADD_USAGE = `Usage: excalideck add <folder|deck folder|deck.excalidraw> [--name <name>]
 `;
@@ -123,6 +124,10 @@ dot-folders or node_modules. A deck is one .excalidraw file or one deck folder. 
 show up in a running library within a few seconds. Folders named on the command line replace the config for that run.
 
   --port <n>        the port to serve on (default ${DEFAULT_PORT})
+  --host <address>  the address to listen on (default 127.0.0.1, this machine only). 0.0.0.0 is every network it's on.
+                    There's no login: anyone who can reach it can read and change the decks
+  --allow-host <names>  names it answers to besides this machine's own, with commas between: decks.example.com.
+                    Or set EXCALIDECK_ALLOW_HOST. Any other name is refused; IP addresses work with --host
   -o, --open        open it in your browser, once it answers
   -q, --quiet       print only the first line, \`excalideck <version>: <url>\`
 `;
@@ -185,7 +190,7 @@ slide has an error, so it can gate a build.
 const FLAGS = {
   serve: { port: "number", open: "bool", quiet: "bool" },
   edit: { port: "number", open: "bool", quiet: "bool" },
-  library: { port: "number", open: "bool", quiet: "bool" },
+  library: { port: "number", host: "string", "allow-host": "string", open: "bool", quiet: "bool" },
   add: { name: "string" },
   remove: {},
   decks: { json: "bool" },
@@ -364,9 +369,18 @@ async function cmdEdit(args) {
     open: parsed.values.open === true, quiet: parsed.values.quiet === true, out });
 }
 
+/** `--allow-host`, or EXCALIDECK_ALLOW_HOST: host names with commas between. A port is dropped: any port will do. */
+function hostNames(given) {
+  const names = (given ?? "").split(",").map((n) => n.trim().toLowerCase().replace(/:\d+$/, "")).filter(Boolean);
+  for (const n of names) if (!/^[a-z0-9_-]+(\.[a-z0-9_-]+)*$/.test(n)) throw new UsageError(`--allow-host takes names such as decks.example.com (got ${n})`);
+  return names;
+}
+
 async function cmdLibrary(args) {
   const parsed = parseFlags(args, "library");
   if (parsed === "help") { out.say(LIBRARY_HELP.trimEnd()); return EXIT.OK; }
+  const { host } = parsed.values, allow = hostNames(parsed.values["allow-host"] ?? process.env.EXCALIDECK_ALLOW_HOST);
+  if (host !== undefined && host !== "localhost" && !isIP(host)) throw new UsageError(`--host takes an IP address to listen on (got ${host}); a name to answer to is --allow-host`);
   let library, label;
   if (parsed.positionals.length) {
     // Folders on the command line: a library of just those, for this run. The config isn't read or written.
@@ -385,7 +399,7 @@ async function cmdLibrary(args) {
     label = existsSync(file) ? file : `${file} (not there yet: \`excalideck add <folder>\` starts it)`;
   }
   return serveDeck({
-    library, label, port: parsed.values.port ?? DEFAULT_PORT, open: parsed.values.open === true,
+    library, label, host, allow, port: parsed.values.port ?? DEFAULT_PORT, open: parsed.values.open === true,
     quiet: parsed.values.quiet === true, out,
   });
 }
