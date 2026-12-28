@@ -11,6 +11,7 @@ import { tokenize, parseTokens, parseElement, printElement, propTokens, TYPE, r2
 
 export const FORMAT_VERSION = 1;
 const AGENDA = new Set(["overview", "focus", "zoom"]);
+export const AGENDA_STYLES = ["camera", "one-by-one", "spotlight", "route", "cards", "drawing"];
 const indentOf = (line) => line.match(/^ */)[0].length;
 const isBlank = (line) => !line.trim() || /^\s*#(\s|$)/.test(line);
 const linesOf = (text) => { const l = text.split("\n"); if (l.at(-1) === "") l.pop(); return l; };
@@ -184,8 +185,22 @@ function parseManifest(text, deck) {
       const tk = tokenize(line), ind = indentOf(line);
       if (inAgenda && ind > 0 && tk[0] === "section") {
         const [, id, ...rest] = tk, s = keep({ id, card: null, title: null }, nb.take());
-        for (const t of rest) { if (t[0] === '"') s.title = JSON.parse(t); else if (t.startsWith("card=")) s.card = t.slice(5); else throw new Error(`don't understand "${t}" on a section`); }
+        for (const t of rest) {
+          if (t[0] === '"') s.title = JSON.parse(t); else if (t.startsWith("card=")) s.card = t.slice(5);
+          else if (t.startsWith("picture=")) s.picture = t.slice(8);
+          else if (/^return=(yes|no)$/.test(t)) s.ret = t.slice(7);
+          else if (t === "off" || t === "skip") s[t] = true;
+          else throw new Error(`don't understand "${t}" on a section`);
+        }
         deck.agenda.sections.push(s); return;
+      }
+      if (inAgenda && ind > 0 && !deck.agenda.legacy && ["walk", "return", "route", "board"].includes(tk[0])) {
+        const ag = deck.agenda, p = nb.take(); if (p) (ag.pres ??= {})[tk[0]] = p;
+        if (tk[0] === "walk") ag.walk = tk.length > 1 ? tk.slice(1) : "all";
+        else if (tk[0] === "return") { if (!["auto", "always", "never"].includes(tk[1])) throw new Error("return is auto, always or never"); if (tk[1] !== "auto") ag.ret = tk[1]; }
+        else if (tk[0] === "route") { if (tk[1] !== "even") throw new Error("route takes one word: even"); ag.even = true; }
+        else ag.board = tk[1];
+        return;
       }
       inAgenda = false;
       // the deck's name: `title "…"` (a slide can be called title, but its line never has a quoted string after it)
@@ -195,11 +210,19 @@ function parseManifest(text, deck) {
       if (ind === 0 && tk[0] === "excalideck") { deck.version = Number(tk[1]); if (deck.version > FORMAT_VERSION) throw new Error(`made by a newer excalideck (format ${tk[1]})`); return; }
       if (ind === 0 && tk[0] === "size") { const m = /^([\d.]+)x([\d.]+)$/.exec(tk[1]); deck.size = [+m[1], +m[2]]; return; }
       if (ind === 0 && tk[0] === "background") { deck.background = tk[1][0] === '"' ? JSON.parse(tk[1]) : tk[1]; return; }
-      if (ind === 0 && tk[0] === "agenda") { deck.agenda = keep({ board: tk[1], sections: [] }, nb.take()); inAgenda = true; return; }
+      if (ind === 0 && tk[0] === "agenda") {
+        // `agenda <style> ["title"]`, or the older `agenda <board>` whose slides are listed by hand
+        const style = AGENDA_STYLES.includes(tk[1]) || tk.length === 1 ? tk[1] ?? "spotlight" : null;
+        deck.agenda = keep(style ? { style, legacy: false, sections: [], ...(tk[2] ? { title: JSON.parse(tk[2]) } : {}) } : { board: tk[1], style: "drawing", legacy: true, sections: [] }, nb.take());
+        inAgenda = true; return;
+      }
       if (ind % 2) throw new Error("indent the outline by two spaces per level");
       const entry = keep({ depth: ind / 2, ref: null, agenda: null, series: null, tags: null, mark: null, title: null }, nb.take());
       let rest;
-      if (AGENDA.has(tk[0])) {
+      if (tk[0] === "section" && deck.agenda && !deck.agenda.legacy && tk.length === 2) {
+        entry.agenda = { kind: "section", section: tk[1] }; rest = [];
+      } else if (AGENDA.has(tk[0])) {
+        if (deck.agenda && !deck.agenda.legacy) throw new Error(`${tk[0]}: with a built-in agenda style, its slides are made for you (start a section with "section <id>")`);
         entry.agenda = { kind: tk[0], section: tk[0] === "overview" ? null : tk[1] };
         rest = tk.slice(tk[0] === "overview" ? 1 : 2);
       } else { entry.ref = tk[0]; rest = tk.slice(1); }
@@ -268,8 +291,16 @@ export function printDeck(deck, notes = {}) {
   if (deck.title != null) m.push(...(pre.title || []), `title ${q(deck.title)}`);
   m.push(...(pre.size || []), `size ${deck.size[0]}x${deck.size[1]}`, ...(pre.background || []), `background ${deck.background}`);
   if (deck.agenda) {
-    m.push(...(deck.agenda.pre || [""]), `agenda ${deck.agenda.board}`);
-    for (const s of deck.agenda.sections) m.push(...(s.pre || []), `  section ${s.id} card=${s.card}${s.title != null ? " " + q(s.title) : ""}`);
+    const ag = deck.agenda, P = (k) => ag.pres?.[k] || [];
+    if (ag.legacy) m.push(...(ag.pre || [""]), `agenda ${ag.board}`);
+    else {
+      m.push(...(ag.pre || [""]), `agenda ${ag.style}${ag.title != null ? " " + q(ag.title) : ""}`);
+      if (ag.walk) m.push(...P("walk"), `  walk${ag.walk === "all" ? "" : " " + ag.walk.join(" ")}`);
+      if (ag.ret && ag.ret !== "auto") m.push(...P("return"), `  return ${ag.ret}`);
+      if (ag.even) m.push(...P("route"), "  route even");
+      if (ag.board) m.push(...P("board"), `  board ${ag.board}`);
+    }
+    for (const s of ag.sections) m.push(...(s.pre || []), `  section ${s.id}${s.card ? ` card=${s.card}` : ""}${s.title != null ? " " + q(s.title) : ""}${s.picture ? ` picture=${s.picture}` : ""}${s.ret ? ` return=${s.ret}` : ""}${s.off ? " off" : ""}${s.skip ? " skip" : ""}`);
   }
   if (!deck.order.length && !deck.manifestTail) m.push("");
   deck.order.forEach((e, i) => {

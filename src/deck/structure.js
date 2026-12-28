@@ -5,10 +5,11 @@
 // a row and everything nested under it: the lines after it that are deeper. Moving or indenting a row takes its block.
 // A section is a `zoom <section>` line at the top level, with the slides under it, and a card on the agenda's board.
 import { cloneDeck } from "./edit.js";
+import { isSectionStart } from "./agenda.js";
 import { parseRef } from "./compile.js";
 
 const refOf = (slug, step) => (step > 1 ? `${slug}:${step}` : slug);
-const isSection = (e) => e?.agenda?.kind === "zoom" && e.depth === 0;
+const isSection = isSectionStart;
 export function slugify(s, max = 28) {
   return String(s ?? "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, max).replace(/-+$/, "");
 }
@@ -174,7 +175,14 @@ export function depthRange(order, start) {
 
 /** A new section starting at line `at`: a line in the agenda, a card on the board, and its `zoom` line. */
 export function addSection(deck, { at, title = "New section" }) {
-  if (!deck.agenda || !deck.board) throw new Error("this deck has no agenda board to put a section's card on");
+  if (!deck.agenda || deck.agenda.legacy === false || !deck.board) return edit(deck, (d) => { // an agenda made from settings: just the section
+    d.agenda ??= { style: "spotlight", legacy: false, sections: [] };
+    const id = uniq(slugify(title, 20) || "section", (x) => d.agenda.sections.some((s) => s.id === x));
+    d.agenda.sections.push({ id, title });
+    d.order.splice(at, 0, { depth: 0, ref: null, agenda: { kind: "section", section: id }, series: null, tags: null, mark: null, title: null });
+    placeSectionLine(d, id);
+    return { id };
+  });
   return edit(deck, (d) => {
     const id = uniq(slugify(title, 20) || "section", (x) => d.agenda.sections.some((s) => s.id === x));
     // its card: like the last card, below the others

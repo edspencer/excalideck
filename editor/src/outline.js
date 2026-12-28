@@ -2,12 +2,13 @@
 //
 //   agenda   the run of generated agenda slides at the start of the talk (the walk-through), and the board they
 //            come from
-//   section  `zoom <section>`: where a section starts (its title card, made from the board)
+//   section  where a section starts (`section <id>`, or `zoom <id>` in a hand-arranged agenda): its title card
 //   slide    one slide as the talk shows it, with its build steps: consecutive lines `slug`, `slug:2`, … are one
 //            row, and so is a run of lines with the same `series=` (slides that build one picture, each its own file)
 //   return   a generated agenda slide inside a section: the talk goes back to the agenda there
 import { parseRef } from "../../src/deck/compile.js";
 import { blockEnd } from "../../src/deck/structure.js";
+import { isSectionStart } from "../../src/deck/agenda.js";
 
 export const refOf = (slug, step) => (step > 1 ? `${slug}:${step}` : slug);
 
@@ -21,13 +22,13 @@ export function outline(deck, slides) {
   let i = 0;
   // the agenda's walk-through: generated slides before the first section
   const lead = [];
-  while (i < order.length && order[i].agenda && order[i].agenda.kind !== "zoom") lead.push(i++);
+  while (i < order.length && order[i].agenda && !isSectionStart(order[i])) lead.push(i++);
   if (deck.agenda || lead.length) rows.push({ kind: "agenda", id: "agenda", title: "Agenda", level: 0, entries: lead, slug: deck.board?.slug ?? null });
   for (; i < order.length; i++) {
     const e = order[i];
-    if (e.agenda?.kind === "zoom" && e.depth === 0) {
+    if (isSectionStart(e)) {
       const sec = deck.agenda?.sections.find((s) => s.id === e.agenda.section);
-      rows.push({ kind: "section", id: `section:${e.agenda.section}`, title: e.title ?? sec?.title ?? e.agenda.section, level: 0, entries: [i], section: e.agenda.section });
+      rows.push({ kind: "section", id: `section:${e.agenda.section}`, title: e.title ?? sec?.title ?? e.agenda.section, level: 0, entries: [i], section: e.agenda.section, off: !!sec?.off, skip: !!sec?.skip });
       continue;
     }
     if (e.agenda) { rows.push({ kind: "return", id: `agenda:${i}`, title: titleOf(i) ?? "Agenda", level: e.depth, entries: [i], section: e.agenda.section }); continue; }

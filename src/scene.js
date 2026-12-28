@@ -69,7 +69,15 @@ export function loadScene(data, opts = {}) {
     const fx = fr.el.x, fy = fr.el.y;
     const members = all.filter((e) => (fr.all ? e.type !== "frame" : e.frameId === fr.el.id) &&
       !(e.type === "text" && e.containerId && byId.has(e.containerId)));
-    const items = members.map((e) => makeItem(e, fx, fy, labelOf.get(e.id), zOf.get(e.id), files, opts)).filter(Boolean);
+    const items = members.map((e) => {
+      const lab = labelOf.get(e.id), it = makeItem(e, fx, fy, lab, zOf.get(e.id), files, opts);
+      const alt = e.customData?.excalideck?.alt, lalt = lab?.customData?.excalideck?.alt;
+      if (it && (alt || lalt)) { // how this card's shape looks in each mark: the player picks one while presenting
+        it.alt = { card: (alt || lalt).card };
+        for (const X of ["done", "todo", "next", "here"]) if (alt?.[X] || lalt?.[X]) it.alt[X] = makeItem(withAlt(e, alt?.[X]), fx, fy, lab && withAlt(lab, lalt?.[X]), zOf.get(e.id), files, opts);
+      }
+      return it;
+    }).filter(Boolean);
     const itemById = new Map(items.map((i) => [i.id, i]));
     for (const it of items) if (it.pts && it.type !== "freedraw") {
       it.startAttach = attachInfo(it, itemById.get(it.startId), 0);
@@ -82,7 +90,11 @@ export function loadScene(data, opts = {}) {
     const cd = fr.el.customData?.excalideck || {};
     const okDepth = Number.isInteger(cd.depth) && cd.depth >= 0, okSeries = typeof cd.series === "string" && cd.series !== "";
     const bad = { ...(cd.depth != null && !okDepth ? { depth: cd.depth } : {}), ...(cd.series != null && !okSeries ? { series: cd.series } : {}) };
-    return { ...fr, id: fr.el.id, x: fx, y: fy, w: fr.el.width, h: fr.el.height, view: cd.view || null,
+    // section: the one it's in (last: its last slide). aside: only A or a link reach it. skip: arrows pass it (unless
+    // you're already in that section). agenda: the frame A goes to from here.
+    const flow = { ...(typeof cd.section === "string" ? { section: cd.section } : {}), ...(cd.last === true ? { last: true } : {}), ...(cd.aside === true ? { aside: true } : {}),
+      ...(typeof cd.skip === "string" ? { skip: cd.skip } : {}), ...(typeof cd.agenda === "string" ? { agenda: cd.agenda } : {}) };
+    return { ...fr, ...flow, id: fr.el.id, x: fx, y: fy, w: fr.el.width, h: fr.el.height, view: cd.view || null,
       depth: okDepth ? cd.depth : 0, series: okSeries ? cd.series : null, ...(Object.keys(bad).length ? { badMeta: bad } : {}), items };
   });
   return { slides, bg: data.appState?.viewBackgroundColor || "#ffffff" };
@@ -117,6 +129,12 @@ export function outline(slides) {
 /** A usable `delay`: milliseconds, 0 or more. */
 export const okDelay = (v) => typeof v === "number" && Number.isFinite(v) && v >= 0;
 
+function withAlt(e, o) {
+  if (!o) return e;
+  const { saturation, ...rest } = o, out = { ...e, ...rest };
+  if (saturation != null) out.customData = { ...e.customData, excalideck: { ...e.customData?.excalideck, saturation } };
+  return out;
+}
 function makeItem(e, fx, fy, label, z, files, opts) {
   const it = {
     id: e.id, type: e.type, z, x: e.x - fx, y: e.y - fy, w: e.width, h: e.height, angle: e.angle || 0,
@@ -136,6 +154,7 @@ function makeItem(e, fx, fy, label, z, files, opts) {
   if (cd.grid > 0) { it.grid = cd.grid; it.gridColor = cd.gridColor || "rgba(255,255,255,0.08)"; }
   if (cd.saturation != null) it.sat = clamp01(cd.saturation);
   if (Number.isFinite(cd.order)) it.order = cd.order;
+  if (typeof cd.goto === "string") it.goto = cd.goto; // a click on it while presenting goes to the frame with this id
   if (cd.delay != null) { if (okDelay(cd.delay)) it.delay = cd.delay; else it.badDelay = cd.delay; } // check warns
   if (label) it.label = { id: label.id, text: label.text, fs: label.fontSize, fam: label.fontFamily, align: label.textAlign,
     valign: label.verticalAlign, color: label.strokeColor, lh: label.lineHeight || 1.25, op: (label.opacity ?? 100) / 100 };

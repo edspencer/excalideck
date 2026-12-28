@@ -20,7 +20,7 @@ const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const BIN = join(ROOT, "bin/excalideck");
 const example = (name) => JSON.parse(readFileSync(join(ROOT, `examples/${name}/${name}.excalidraw`), "utf8"));
 // an item as the player sees it, without ids (which the format renames) or z (its place in the whole file)
-const plain = (it) => JSON.stringify({ ...it, id: 0, z: 0, startId: 0, endId: 0, img: 0, label: it.label && { ...it.label, id: 0 },
+const plain = (it) => JSON.stringify({ ...it, alt: undefined, goto: undefined, id: 0, z: 0, startId: 0, endId: 0, img: 0, label: it.label && { ...it.label, id: 0 },
   startAttach: it.startAttach && { ...it.startAttach, id: 0 }, endAttach: it.endAttach && { ...it.endAttach, id: 0 } },
 (k, v) => (typeof v === "number" ? Math.round(v * 1000) / 1000 : v));
 

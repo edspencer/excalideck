@@ -15,6 +15,8 @@ import { drawThumbs } from "./thumbs.js";
 import { Nav, Menu, VIEWS } from "./Nav.jsx";
 import { Splitter, useWidth, useWindowWidth, CANVAS_MIN } from "./Splitter.jsx";
 import { I } from "./icons.jsx";
+import { Agenda } from "./Agenda.jsx";
+import { isSectionStart } from "../../src/deck/agenda.js";
 
 const NEVER = CaptureUpdateAction.NEVER;
 const SURROUND = "#e8eaef";
@@ -32,7 +34,7 @@ export default function App() {
   const [phase, setPhase] = useState("loading");
   const [offer, setOffer] = useState(null);
   const [, bump] = useReducer((x) => x + 1, 0);
-  const [cur, setCur] = useState(null); // { kind: "slide", slug, step } | { kind: "board" } | { kind: "generated", entry }
+  const [cur, setCur] = useState(null); // { kind: "slide", slug, step } | { kind: "board" } | { kind: "agenda", sel? } | { kind: "generated", entry }
   const [view, setViewRaw] = useState(() => localStorage.getItem("excalideck.editor.view") || "outline");
   const [navW, setNavW] = useWidth("excalideck.editor.nav", NAV.def, NAV.min, NAV.max);
   const [inspW, setInspW] = useWidth("excalideck.editor.inspector", INSP.def, INSP.min, INSP.max);
@@ -73,6 +75,8 @@ export default function App() {
   const slides = useMemo(() => { try { return deck ? compileDeck(deck) : []; } catch (e) { return []; } }, [deck]);
   const rows = useMemo(() => (deck ? outline(deck, slides) : []), [deck, slides]);
   useEffect(() => { if (deck && slides.length) drawThumbs(deck, slides, setThumbs); }, [deck, slides]);
+  // the thumbnails by manifest line (a deck with a built-in agenda has slides of its own between the lines)
+  const lineThumbs = useMemo(() => new Map([...thumbs].filter(([i]) => slides[i]?.entry != null && !slides[i].generated).map(([i, u]) => [slides[i].entry, u])), [thumbs, slides]);
 
   // ── loading ──
   useEffect(() => {
@@ -110,6 +114,10 @@ export default function App() {
     if (!a || !c || !d) return;
     let scene, info;
     try {
+      if (c.kind === "agenda") { // the agenda page covers the canvas: nothing to edit on it
+        a.updateScene({ elements: [], appState: { viewModeEnabled: true, selectedElementIds: {} }, captureUpdate: NEVER }); a.history.clear();
+        ed.current = { readOnly: true, agenda: true, size: d.size, dirty: false, external: false }; bump(); return;
+      }
       if (c.kind === "generated") { scene = generatedScene(d, compileDeck(d)[c.entry]); info = { readOnly: true }; }
       else { const ref = refNow(c); scene = openScene(d, ref); info = { ref, opened: scene.opened }; }
     } catch (e) { say(`Can't open that slide: ${e.message}`, null, "bad"); return; }
@@ -139,14 +147,17 @@ export default function App() {
       if (c?.kind === "slide" && r.strip.some((m) => m.slug === c.slug && m.step === c.step)) return; // already here (whichever step)
       return go({ kind: "slide", slug: r.strip[0].slug, step: r.strip[0].step });
     }
-    if (r.kind === "agenda") return session.deck.board ? go({ kind: "board" }) : r.entries.length && go({ kind: "generated", entry: r.entries[0] });
-    return go({ kind: "generated", entry: r.entries[0] });
+    // the agenda, a section and a return all open the agenda page: a section with its card picked
+    const c = curRef.current, sel = r.kind === "section" ? r.section : null;
+    if (c?.kind === "agenda") return setCur({ kind: "agenda", sel });
+    return go({ kind: "agenda", sel });
   }
   const isCurrent = useCallback((r) => {
     const c = cur; if (!c) return false;
     if (r.kind === "slide") return c.kind === "slide" && rowFor(rows, c.slug, c.step) === r;
-    if (r.kind === "agenda") return c.kind === "board" || (c.kind === "generated" && r.entries.includes(c.entry));
-    return c.kind === "generated" && r.entries.includes(c.entry);
+    if (r.kind === "agenda") return c.kind === "board" || (c.kind === "agenda" && !c.sel);
+    if (r.kind === "section") return c.kind === "agenda" && c.sel === r.section;
+    return false;
   }, [cur, rows]);
 
   // ── saving ──
@@ -344,7 +355,7 @@ export default function App() {
     bump();
     const c = curRef.current, d = session.deck;
     const place = typeof then === "function" ? then(r, d) : then;
-    const stillThere = c?.kind === "slide" ? d.pictures.has(c.slug) && c.step <= d.pictures.get(c.slug).steps.length + 1 : c?.kind === "board" ? !!d.board : c?.kind === "generated" ? c.entry < d.order.length : false;
+    const stillThere = c?.kind === "slide" ? d.pictures.has(c.slug) && c.step <= d.pictures.get(c.slug).steps.length + 1 : c?.kind === "board" ? !!d.board : c?.kind === "agenda" ? true : c?.kind === "generated" ? c.entry < d.order.length : false;
     if (place) setCur(place);
     else if (stillThere) load({ inPlace: true }); // the slide's file may have changed: start from it as it is now
     else { const f = d.order.find((x) => x.ref); setCur(f ? { kind: "slide", slug: parseRef(f.ref)[0], step: parseRef(f.ref)[1] } : null); }
@@ -369,13 +380,13 @@ export default function App() {
   }
 
   // the slide list's actions: the same from the menu, the keys, and dragging
-  const sectionAbove = (d, i) => { for (let j = i; j >= 0; j--) if (d.order[j].agenda?.kind === "zoom" && d.order[j].depth === 0) return j; return -1; };
+  const sectionAbove = (d, i) => { for (let j = i; j >= 0; j--) if (isSectionStart(d.order[j])) return j; return -1; };
   async function act(what, row) {
     const d = session.deck; if (!row) return;
     if (what === "new") {
       // after a slide and what's under it; in a section, at its top; after the agenda, at the top of the first section
       const r = await change("add a slide", (x, find) => {
-        const w = find(row) ?? row, firstSec = x.order.findIndex((e) => e.agenda?.kind === "zoom" && e.depth === 0);
+        const w = find(row) ?? row, firstSec = x.order.findIndex(isSectionStart);
         const atI = w.kind === "slide" ? w.end : w.kind === "section" ? w.start + 1 : firstSec >= 0 ? firstSec + 1 : x.order.length;
         const next = x.order[atI];
         const depth = w.kind === "slide" ? w.level : next?.ref ? next.depth : sectionAbove(x, atI - 1) >= 0 ? 1 : 0;
@@ -388,7 +399,7 @@ export default function App() {
       if (r) say(`Duplicated “${row.title}”${kids ? ` with the ${kids} slide${kids === 1 ? "" : "s"} under it` : ""}`, ["Undo", () => undoRedo("undo")]);
     } else if (what === "del") {
       if (row.kind === "section") return setAsk({ kind: "delsec", row, n: rows.filter((x) => x.kind === "slide" && x.start > row.start && x.start < row.end).length });
-      if (row.kind !== "slide") return say("The agenda is made from the board, so it stays. Take a section's slides out instead.", null, "bad");
+      if (row.kind !== "slide") return say("The agenda stays: change it on its page, or take sections off it there.", null, "bad");
       const kids = rows.filter((x) => x.kind === "slide" && x.start > row.start && x.start < row.end).length;
       const r = await change(`delete “${row.title}”`, (x, find) => { const w = find(row); return w ? deleteRow(x, w.start, w.entries.at(-1) + 1) : null; });
       if (r) say(`Deleted “${row.title}”${kids ? `. The ${kids} slide${kids === 1 ? "" : "s"} under it moved up a level` : ""}`, ["Undo", () => undoRedo("undo")]);
@@ -402,7 +413,7 @@ export default function App() {
       await change(what, (x, find) => { const w = find(row); return w && !room(x, w) ? shiftBlock(x, w.start, w.end, delta) : null; });
     } else if (what === "section") {
       const r = await change("add a section", (x, find) => { const w = find(row) ?? row; return addSection(x, { at: w.start >= 0 ? w.start : x.order.length }); }, () => null);
-      if (r) { say("Added a section, with a card on the agenda board", ["Undo", () => undoRedo("undo")]); setTimeout(() => setRenaming(`section:${r.id}`), 80); }
+      if (r) { say("Added a section, with a card on the agenda", ["Undo", () => undoRedo("undo")]); setTimeout(() => setRenaming(`section:${r.id}`), 80); }
     }
   }
   async function deleteSectionNow(row, slides) {
@@ -489,23 +500,29 @@ export default function App() {
   // ── present ──
   async function startPresent(fromStart) {
     await flush();
-    const c = curRef.current, d = session.deck;
+    const c = curRef.current, d = session.deck, S = compileDeck(d);
+    const ofLine = (j) => S.findIndex((s) => s.entry === j && (!s.generated || s.enter)); // the slide a manifest line makes
     let i = 0;
     if (!fromStart && c) {
-      if (c.kind === "generated") i = c.entry;
-      else if (c.kind === "board") i = Math.max(0, d.order.findIndex((x) => x.agenda));
-      else { i = entryOf(d, c.slug, c.step); for (let s = c.step - 1; i < 0 && s >= 1; s--) i = entryOf(d, c.slug, s); i = Math.max(0, i); }
+      if (c.kind === "generated") i = ofLine(c.entry);
+      else if (c.kind === "board" || c.kind === "agenda") i = c.sel ? S.findIndex((s) => s.enter && s.section === c.sel) : S.findIndex((s) => s.generated);
+      else { let j = entryOf(d, c.slug, c.step); for (let s = c.step - 1; j < 0 && s >= 1; s--) j = entryOf(d, c.slug, s); i = ofLine(Math.max(0, j)); }
     }
     if (ed.current?.dirty) say("Presenting what's saved: your latest change couldn't be saved yet", null, "bad");
-    setPresent({ frame: i + 1 });
+    setPresent({ frame: Math.max(0, i) + 1 });
   }
+  async function presentAt(i) { await flush(); setPresent({ frame: i + 1 }); }
   function endPresent(idx) {
     setPresent(null);
-    const d = session.deck, e = d.order[idx];
-    if (!e) return;
-    if (e.ref) { const [slug, step] = parseRef(e.ref); setCur({ kind: "slide", slug, step }); }
-    else setCur({ kind: "generated", entry: idx });
+    const d = session.deck, s = compileDeck(d)[idx], e = s?.entry != null ? d.order[s.entry] : null;
+    if (e?.ref && !s.generated) { const [slug, step] = parseRef(e.ref); setCur({ kind: "slide", slug, step }); }
+    else if (s) setCur({ kind: "agenda", sel: s.section && d.agenda?.sections.some((x) => x.id === s.section && !x.off) ? s.section : null });
     focusCanvas();
+  }
+  /** Move a section and its slides before or after another one (the agenda page's drag and arrows). */
+  function moveSection(fromId, toId, after) {
+    const r = (id) => rows.find((x) => x.kind === "section" && x.section === id);
+    return moveRow(r(fromId), r(toId), after);
   }
 
   // ── keys ──
@@ -595,8 +612,8 @@ export default function App() {
   const k = strip.findIndex((m) => m.slug === c?.slug && m.step === c?.step), n = strip.length;
   const own = pic ? pic.steps.length + 1 : 0; // this slide's own steps, which a change can reach
   const sectionOf = (r) => { const k = rows.indexOf(r); for (let j = k; j >= 0; j--) if (rows[j].kind === "section") return rows[j]; return null; };
-  const title = c?.kind === "slide" ? pic?.title ?? c.slug : c?.kind === "board" ? "Agenda board" : c?.kind === "generated" ? slides[c.entry]?.title : "";
-  const crumbs = [row && sectionOf(row)?.title, row?.kind === "slide" ? row.title : title, n > 1 ? `step ${k + 1} of ${n}` : null].filter(Boolean);
+  const title = c?.kind === "slide" ? pic?.title ?? c.slug : c?.kind === "board" ? "Agenda board" : c?.kind === "agenda" ? (c.sel ? deck?.agenda?.sections.find((x) => x.id === c.sel)?.title : "Agenda") : c?.kind === "generated" ? slides[c.entry]?.title : "";
+  const crumbs = c?.kind === "agenda" ? ["Agenda", c.sel ? title : null].filter(Boolean) : [row && sectionOf(row)?.title, row?.kind === "slide" ? row.title : title, n > 1 ? `step ${k + 1} of ${n}` : null].filter(Boolean);
   const live = useMemo(() => {
     if (!vs || !e || e.readOnly || own < 2) return [];
     try { return changedIds(e.opened, { elements: vs.els.filter((x) => x.id !== PAGE && !x.isDeleted) }); } catch { return []; }
@@ -655,9 +672,9 @@ export default function App() {
         <button className="btn primary" onClick={() => startPresent(false)} title="Present from this slide (⌘⏎). From the start: ⇧⌘⏎">{I.play} Present</button>
       </header>
 
-      <Nav rows={rows} thumbs={thumbs} cur={cur} view={view} setView={setView} onOpen={openRow} changed={changedRows} stats={stats} isCurrent={isCurrent}
+      <Nav rows={rows} thumbs={lineThumbs} cur={cur} view={view} setView={setView} onOpen={openRow} changed={changedRows} stats={stats} isCurrent={isCurrent}
         onMenu={setMenu} onMove={moveRow} renaming={renaming} onRename={rename} onStartRename={(r) => setRenaming(r.id)} />
-      {menu && <Menu menu={menu} close={() => setMenu(null)} act={act} canSection={!!deck?.board} />}
+      {menu && <Menu menu={menu} close={() => setMenu(null)} act={act} canSection={!!deck} />}
       <Splitter side="left" label="Resize the slide list" width={navShown} setWidth={setNavW} def={NAV.def} min={NAV.min} max={NAV.max} room={room(insp)} />
 
       <main className="center">
@@ -677,7 +694,10 @@ export default function App() {
           <Excalidraw excalidrawAPI={onApi} initialData={INITIAL} onChange={onChange} UIOptions={UI} />
           {vs && c?.kind === "slide" && k > 0 && showNew && prevIds && !playing && vs.els.filter((x) => !x.isDeleted && x.id !== PAGE && !prevIds.has(x.id) && !(x.type === "text" && x.containerId)).map((x) => box(x, 4, "ov-new"))}
           {vs && flash && vs.els.filter((x) => flash.ids.has(x.id)).map((x) => box(x, 6, "ov-agent", "Changed in the files"))}
-          {e?.readOnly && <div className="ro-banner">
+          {c?.kind === "agenda" && deck && <Agenda deck={deck} slides={slides} rows={rows} thumbs={lineThumbs} sel={c.sel ?? null} setSel={(sel) => setCur((x) => (x?.kind === "agenda" ? { ...x, sel } : x))}
+            change={change} moveSection={moveSection} openSlide={(j) => { const [slug, step] = parseRef(deck.order[j].ref); go({ kind: "slide", slug, step }); }}
+            present={presentAt} editBoard={() => go({ kind: "board" })} askDelete={(row) => act("del", row)} say={say} undo={() => undoRedo("undo")} />}
+          {e?.readOnly && !e.agenda && <div className="ro-banner">
             <span>{c?.kind === "generated" ? "Made by Excalideck from the agenda board, so it isn't edited here." : ""}</span>
             {deck?.board && <button className="btn sm" onClick={() => go({ kind: "board" })}>Edit the board</button>}
           </div>}
@@ -692,7 +712,7 @@ export default function App() {
             {n > 1 ? <>
               <span className="lbl">Build</span>
               {strip.map((m, j) => {
-                const here = j === k, img = thumbs.get(entryOf(deck, m.slug, m.step));
+                const here = j === k, img = lineThumbs.get(entryOf(deck, m.slug, m.step));
                 return (
                   <div key={`${m.slug}:${m.step}`} className={`step${here ? " on" : ""}`}>
                     <button className="pick" onClick={() => { if (!here) go({ kind: "slide", slug: m.slug, step: m.step }); focusCanvas(); }} title={`Step ${j + 1}${m.i < 0 ? " (not shown in the talk)" : ""}`} aria-label={`Step ${j + 1}`} aria-current={here}>
@@ -718,10 +738,10 @@ export default function App() {
             <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>{l}</button>))}</div>
           {tab === "animate" ? <div className="pane anim">
               {c?.kind === "slide" && headOf(deck, c) ? <Animate head={headOf(deck, c)} stepNo={k >= 0 ? k + 1 : c.step} els={vs?.els} prevIds={prevIds} write={writeHead} preview={preview} playing={playing} readOnly={!!e?.readOnly} />
-                : <p className="hint">{c?.kind === "board" ? "The agenda board's cards zoom to their sections; it has no arrival of its own to set." : "Made by Excalideck from the agenda board, so its animation is set there."}</p>}
+                : <p className="hint">{c?.kind === "agenda" ? "The agenda moves by itself, in the style you pick on the page: the walk-through, each section's title card, and the returns. There's nothing to time here. Press Play on the page to see it; in Present, A shows the agenda from any slide." : c?.kind === "board" ? "The agenda board's cards zoom to their sections; it has no arrival of its own to set." : "Made by Excalideck from the agenda board, so its animation is set there."}</p>}
             </div>
             : styleable ? <div className="style-slot" ref={slotRef} />
-            : <div className="pane"><p className="hint">{e?.readOnly ? "This slide is made for you, so there's nothing to style here." : "Select something on the slide, or pick a drawing tool, to set its colour, stroke and text."}</p>
+            : <div className="pane"><p className="hint">{c?.kind === "agenda" ? "Pick a style on the page. Every style uses your sections' titles and pictures." : e?.readOnly ? "This slide is made for you, so there's nothing to style here." : "Select something on the slide, or pick a drawing tool, to set its colour, stroke and text."}</p>
                 {e && !e.readOnly && <SaveNote status={status} />}</div>}
         </aside>)}
 

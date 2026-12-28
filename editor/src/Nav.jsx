@@ -43,9 +43,9 @@ export function Nav({ rows, thumbs, cur, view, setView, onOpen, changed, stats, 
     ? <span className={`caret${collapsed.has(r.id) ? "" : " open"}`} onClick={(e) => { e.stopPropagation(); toggle(r.id); }}>{I.caret}</span> : <span className="caret" />;
   const dot = (r) => (changed.has(r.id) ? <span className="agent-dot" title="Changed in the files, outside the editor" /> : null);
   const badge = (r) => (r.steps > 1 ? <span className="stk" title={`${r.steps} build steps`}>{I.stack}{r.steps}</span> : null);
-  const mark = (r) => (r.kind === "agenda" ? <span className="secmark" title="Made by Excalideck from the agenda board">{I.agenda}</span>
-    : r.kind === "section" ? <span className="secmark" title="A section: its title card is made from the agenda board">{I.section}</span> : null);
-  const cls = (r, base) => [base, `k-${r.kind}`, isCurrent(r) && "on", drag?.over === r.id && drag.from !== r.id && (drag.after ? "drop-after" : "drop-before")].filter(Boolean).join(" ");
+  const mark = (r) => (r.kind === "agenda" ? <span className="secmark" title="The agenda: open it to pick its style and settings">{I.agenda}</span>
+    : r.kind === "section" ? <span className={`secmark${r.off ? " off" : ""}`} title={`${r.off ? "A section that isn't on the agenda: its slides play in their place" : "A section: open it to see its card on the agenda"}${r.skip ? ". Skipped when presenting" : ""}`}>{I.section}</span> : null);
+  const cls = (r, base) => [base, `k-${r.kind}`, r.skip && "skip", isCurrent(r) && "on", drag?.over === r.id && drag.from !== r.id && (drag.after ? "drop-after" : "drop-before")].filter(Boolean).join(" ");
   const movable = (r) => r.kind === "slide" || r.kind === "section";
   const common = (r) => ({
     "data-row": r.id, draggable: movable(r) && renaming !== r.id,

@@ -604,6 +604,24 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
     const s = target > from ? scene.slides[target] : scene.slides[from];
     return { mode: over.mode || s.mode || "morph", appear: over.appear || s.appear || "fade", speed: (s.speed || 1) * over.speed, stagger: s.stagger };
   }
+  // ── the agenda while presenting: what this run has shown, so its marks are honest ──
+  // A section is done once its last slide has been shown; "you are here" is the section you pressed A in; "next" is
+  // the first section after it not yet done. A card's shapes carry how they look in each mark (scene.js `alt`).
+  const seen = new Set();
+  let hereRun = null, asideFrom = null;
+  const cardOrder = () => [...new Set(scene.slides.filter((s) => s.section).map((s) => s.section))];
+  const doneSec = (id) => scene.slides.some((s, j) => s.section === id && s.last && seen.has(j));
+  function markOf(card) {
+    if (card === hereRun) return "here";
+    if (doneSec(card)) return "done";
+    if (hereRun) { const o = cardOrder(), k = o.indexOf(hereRun); if (o.slice(k + 1).find((c) => !doneSec(c)) === card) return "next"; }
+    return "todo";
+  }
+  function liven(i) { // the slide as this run should show it
+    const s = scene.slides[i], base = (s._items ??= s.items);
+    if (!base.some((it) => it.alt)) return;
+    s.items = base.map((it) => (it.alt ? it.alt[markOf(it.alt.card)] ?? (markOf(it.alt.card) === "here" ? it.alt.done : null) ?? it : it));
+  }
   function go(to) {
     if (!scene) return;
     to = clamp(to, 0, scene.slides.length - 1);
@@ -611,12 +629,38 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
     if (to === idx && !anim) return;
     const from = anim ? anim.to : idx;
     if (to === from) return;
+    if (!scene.slides[to].aside && scene.slides[to].id !== asideTarget()) { asideFrom = null; hereRun = null; }
+    seen.add(from); liven(to); seen.add(to);
     const s = settingsFor(to, from);
     anim = { tr: buildTransition(scene.slides[from], scene.slides[to], s.mode, s.appear, s.speed, s.stagger), t0: performance.now(), from, to };
     idx = to;
     hud(true);
     history.replaceState(null, "", `${location.search}#${idx + 1}`); tell({ excalideck: "slide", idx });
     requestDraw();
+  }
+  const asideTarget = () => (asideFrom != null ? scene.slides[asideFrom]?.agenda : null);
+  // Arrows pass the agenda's "where we are" slides (only A or a link reach them), and a section that's skipped when
+  // presenting (unless you started in it).
+  function nextIdx(from, dir) {
+    const here = scene.slides[from]?.skip;
+    let i = from + dir;
+    while (i >= 0 && i < scene.slides.length && (scene.slides[i].aside || (scene.slides[i].skip && scene.slides[i].skip !== here))) i += dir;
+    return i < 0 || i >= scene.slides.length ? from : i;
+  }
+  function step(dir) {
+    const cur = anim ? anim.to : idx;
+    if (asideFrom != null && scene.slides[cur].id === asideTarget()) { const back = asideFrom; asideFrom = null; hereRun = null; go(back); return; }
+    go(nextIdx(cur, dir));
+  }
+  // A: from any slide, to the agenda showing how far the talk has got; A again (or an arrow) comes back to the slide
+  // you left. Clicking an item there goes to its section instead.
+  function toAgenda() {
+    const cur = anim ? anim.to : idx, s = scene.slides[cur];
+    if (asideFrom != null && s.id === asideTarget()) { const back = asideFrom; asideFrom = null; hereRun = null; go(back); return; }
+    const to = s.agenda ? scene.slides.findIndex((x) => x.id === s.agenda) : -1;
+    if (to < 0) { toast("no agenda to show from here"); return; }
+    hereRun = s.section ?? null; asideFrom = cur; go(to);
+    asideFrom = cur; hereRun = s.section ?? null;
   }
   function replay() {
     if (idx === 0) return;
@@ -705,13 +749,14 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
     if (e.altKey && /^Digit[1-4]$/.test(e.code) && EMBED) { tell({ excalideck: "key", key: `view${e.code.slice(5)}` }); e.preventDefault(); return; } // the library's views
     if (e.metaKey || e.ctrlKey || e.altKey || !scene) return;
     const k = e.key;
-    if (k === "ArrowRight" || k === "PageDown" || k === "ArrowDown" || (k === " " && !e.shiftKey)) go((anim ? anim.to : idx) + 1);
-    else if (k === "ArrowLeft" || k === "PageUp" || k === "ArrowUp" || k === "Backspace" || (k === " " && e.shiftKey)) go((anim ? anim.to : idx) - 1);
+    if (k === "ArrowRight" || k === "PageDown" || k === "ArrowDown" || (k === " " && !e.shiftKey)) step(1);
+    else if (k === "ArrowLeft" || k === "PageUp" || k === "ArrowUp" || k === "Backspace" || (k === " " && e.shiftKey)) step(-1);
     else if (k === "Home") go(0);
     else if (k === "End") go(scene.slides.length - 1);
     else if (/^[0-9]$/.test(k)) go((k === "0" ? 10 : +k) - 1);
     else if (k === "o" || k === "O" || k === "Escape") { if (overview) closeOverview(idx); else if (k !== "Escape") openOverview(); }
     else if (k === "t" || k === "T") { over.mode = cycle([null, ...TRANSITIONS], over.mode); toast(`transition: ${over.mode || "as named in each frame"}`); hud(true); }
+    else if ((k === "a" || k === "A") && !e.shiftKey) toAgenda();
     else if (k === "a" || k === "A") { over.appear = cycle([null, ...APPEARS], over.appear); toast(`appear: ${over.appear || "as named in each frame"}`); hud(true); }
     else if (k === "s" || k === "S") { over.speed = cycle(SPEEDS, over.speed); toast(`speed ×${over.speed}${over.speed > 1 ? " (slow motion)" : ""}`); hud(true); }
     else if (k === "r" || k === "R") replay();
@@ -736,8 +781,22 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
       if (hit >= 0) closeOverview(hit);
       return;
     }
-    go((anim ? anim.to : idx) + (e.shiftKey ? -1 : 1));
+    const to = e.shiftKey ? -1 : linkAt(e);
+    if (to >= 0) { asideFrom = null; hereRun = null; go(to); return; }
+    step(e.shiftKey ? -1 : 1);
   });
+  // The slide a click here goes to (an agenda item goes to its section), or -1 for an ordinary click.
+  function linkAt(e) {
+    if (!scene || overview || ovAnim) return -1;
+    const s = scene.slides[idx], v = drifted({ x: 0, y: 0, w: s.w, h: s.h }, driftAmp(s), performance.now());
+    const k = Math.min(canvas.width / v.w, canvas.height / v.h);
+    const x = (e.clientX * dpr - (canvas.width - v.w * k) / 2) / k + v.x, y = (e.clientY * dpr - (canvas.height - v.h * k) / 2) / k + v.y;
+    if (x < 0 || y < 0 || x > s.w || y > s.h) return -1;
+    const it = s.items.findLast((i) => i.goto && (i.op > 0) && x >= i.x && x <= i.x + i.w && y >= i.y && y <= i.y + i.h);
+    const to = it ? scene.slides.findIndex((sl) => sl.id === it.goto) : -1;
+    return to === idx ? -1 : to;
+  }
+  canvas.addEventListener("pointermove", (e) => { canvas.style.cursor = linkAt(e) >= 0 ? "pointer" : ""; });
 
   const EMBED = window.parent !== window;
   function tell(msg) { if (EMBED) parent.postMessage(msg, location.origin); }
@@ -819,6 +878,14 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
       spawn: p.spawn?.id ?? null, kind: p.kind, how: p.how ?? null, t0: p.t0, dur: p.dur, settled: !!p.settled, backdrop: !!p.backdrop,
       box: (({ x, y, w, h }) => [x, y, w, h])(p.sb || p.sa) })) };
   }
+  // for tests: what this run has covered, and where the current slide's links are on the screen (CSS px)
+  const run = () => ({ here: hereRun, from: asideFrom, marks: Object.fromEntries(cardOrder().map((c) => [c, markOf(c)])) });
+  function links() {
+    const s = scene.slides[idx], v = { x: 0, y: 0, w: s.w, h: s.h }, k = Math.min(canvas.width / v.w, canvas.height / v.h);
+    const seenIds = new Set();
+    return s.items.filter((i) => i.goto && i.op > 0).filter((i) => !seenIds.has(i.goto) && seenIds.add(i.goto)).map((i) => ({ goto: i.goto, to: scene.slides.findIndex((x) => x.id === i.goto),
+      x: ((i.x + i.w / 2 - v.x) * k + (canvas.width - v.w * k) / 2) / dpr, y: ((i.y + i.h / 2 - v.y) * k + (canvas.height - v.h * k) / 2) / dpr }));
+  }
   window.__deck = { go, ready, get idx() { return idx; }, get count() { return scene?.slides.length ?? 0; },
-    get busy() { return !!anim || !!ovAnim; }, over, stats, thumb, timeline };
+    get busy() { return !!anim || !!ovAnim; }, over, stats, thumb, timeline, run, links, get slides() { return scene?.slides.map((x) => ({ id: x.id, section: x.section, last: !!x.last, aside: !!x.aside, skip: x.skip, agenda: x.agenda })); } };
 }

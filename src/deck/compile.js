@@ -5,6 +5,7 @@
 // line's part.key=) > an outer component's override of an inner one > the inner component's own line > the style
 // chain > the defaults.
 import { resolve, toExcalidraw, hashSeed, defaults, FORMAT_ONLY, textSize, isLine } from "./format.js";
+import { agendaPlan, agendaStates, renderState, addAlts, sectionBlocks, W as AW, H as AH } from "./agenda.js";
 import { overrideFields } from "./deck.js";
 
 const clone = (x) => structuredClone(x);
@@ -164,7 +165,7 @@ export function throughCamera(el, view, W, styles) {
   return out;
 }
 
-function agendaSlide(deck, entry, visited, n) {
+function agendaSlide(deck, entry, visited, n, marks = null) {
   const b = deck.board, ag = deck.agenda, { kind, section } = entry.agenda;
   if (!b || !ag) throw new Error(`${kind}: the deck has no agenda board`);
   const W = deck.size[0], H = deck.size[1];
@@ -174,10 +175,11 @@ function agendaSlide(deck, entry, visited, n) {
   if (kind !== "overview") list = list.filter((e) => e.p.only !== "overview");
   const byState = (state, sid) => b.variants.filter((v) => v.state === state && list.find((e) => e.id === v.id)?.p.section === sid);
   for (const s of ag.sections) {
-    const lit = s.id === section || visited.has(s.id);
-    if (!lit) continue;
-    for (const v of byState("visited", s.id)) applyFields(list.find((e) => e.id === v.id), v.f);
-    if (s.id === section) for (const v of byState("current", s.id)) applyFields(list.find((e) => e.id === v.id), v.f);
+    const m = marks?.get(s.id), lit = marks ? m === "done" || m === "here" : s.id === section || visited.has(s.id);
+    if (lit) for (const v of byState("visited", s.id)) applyFields(list.find((e) => e.id === v.id), v.f);
+    if (!marks && s.id === section) for (const v of byState("current", s.id)) applyFields(list.find((e) => e.id === v.id), v.f);
+    const card = (m === "next" || m === "here") && list.find((e) => e.id === s.card);
+    if (card) applyFields(card, { p: m === "here" ? { stroke: "#ffd84d", sw: 9 } : { stroke: "#ffffff", sw: 6 } });
   }
   let view = entry.view ?? null;
   if (!view && sec) {
@@ -196,8 +198,9 @@ function agendaSlide(deck, entry, visited, n) {
  */
 export function compileDeck(deck) {
   deck._memo = new Map();
+  if (deck.agenda && !deck.agenda.legacy) return compileWithAgenda(deck);
   const visited = new Set(), counts = new Map(), slides = [];
-  for (const entry of deck.order) {
+  deck.order.forEach((entry, i) => {
     let s;
     if (entry.agenda) {
       const k = AGENDA_SEED_KEY(entry.agenda.kind, entry.agenda.section, 1);
@@ -206,17 +209,138 @@ export function compileDeck(deck) {
       if (kind === "zoom" && entry.mark !== false) visited.add(section);
       if (kind === "focus" && entry.mark === true) visited.add(section);
       s = agendaSlide(deck, entry, visited, counts.get(k));
-    } else {
-      const [slug, step] = parseRef(entry.ref), at = pictureAt(deck, slug, step);
-      const size = at.head.size ?? deck.size;
-      s = { key: entry.ref, title: at.head.title ?? slug, tags: at.head.tags || "", w: size[0], h: size[1], view: null, elements: clone(at.elements) };
-      if (at.head.timing) applyTiming(s.elements, at.head.timing);
-    }
-    for (const e of s.elements) e.r ??= resolve(e, deck.styles);
-    s.depth = entry.depth; s.series = entry.series ?? null;
+      s.generated = true; if (kind === "zoom") s.enter = true;
+      if (kind === "overview") drawnMarks(deck, s, entry, counts.get(k));
+    } else s = pictureSlide(deck, entry);
+    s.depth = entry.depth; s.series = entry.series ?? null; s.entry = i;
     slides.push(s);
+  });
+  if (deck.agenda) { // a hand-made agenda: which section each slide is in, and where A goes (the whole board)
+    for (const b of sectionBlocks(deck.order)) markSection(slides.filter((s) => s.entry >= b.start && s.entry < b.end), b.id, slides.find((s) => s.entry === b.start));
+    const firstSec = deck.order.findIndex((e) => e.agenda?.kind === "zoom");
+    let at = -1; deck.order.forEach((e, i) => { if (e.agenda?.kind === "overview" && e.depth === 0 && (firstSec < 0 || i < firstSec)) at = i; });
+    if (at < 0) at = deck.order.findIndex((e) => e.agenda?.kind === "overview");
+    const target = slides.findIndex((s) => s.entry === at);
+    if (target >= 0) slides.forEach((s, i) => { if (i !== target) s.agendaAt = target; });
+    slides.targets = targetsOf(slides);
   }
   return slides;
+}
+
+function pictureSlide(deck, entry) {
+  const [slug, step] = parseRef(entry.ref), at = pictureAt(deck, slug, step);
+  const size = at.head.size ?? deck.size;
+  const s = { key: entry.ref, title: at.head.title ?? slug, tags: at.head.tags || "", w: size[0], h: size[1], view: null, elements: clone(at.elements) };
+  if (at.head.timing) applyTiming(s.elements, at.head.timing);
+  for (const e of s.elements) e.r ??= resolve(e, deck.styles);
+  return s;
+}
+function markSection(list, id, enter) {
+  const pics = list.filter((s) => !s.agendaKind && s !== enter && s.elements && !s.generated);
+  for (const s of list) s.section = id;
+  const last = pics.at(-1) ?? enter; if (last) last.last = true;
+}
+/** Where a click on a section's card goes: its first slide, or its title card if it has none. */
+function targetsOf(slides) {
+  const t = {};
+  slides.forEach((s, i) => { if (s.section && !(s.section in t) && !s.generated) t[s.section] = i; });
+  slides.forEach((s, i) => { if (s.enter && t[s.section] == null) t[s.section] = i; });
+  slides.forEach((s, i) => { if (s.enter && !slides.some((x) => x.section === s.section && !x.generated)) t[s.section] = i; });
+  return t;
+}
+/** A hand-made board's overview: how each card looks done, to do, next and "you are here", and which shapes link
+ * to which section, so the player can show what this run has really covered. Doesn't change what it draws. */
+function drawnMarks(deck, s, entry, n) {
+  const ag = deck.agenda, b = deck.board;
+  const secOf = new Map(b.items.filter((e) => e.p?.section).map((e) => [e.id, e.p.section]));
+  const cardOf = (e) => secOf.get(e.id) ?? secOf.get(e.id.replace(/\.[^.]*$/, "")) ?? null;
+  const draw = (X) => { const v = agendaSlide(deck, entry, new Set(), n, new Map(ag.sections.map((x) => [x.id, X]))); for (const e of v.elements) e.r ??= resolve(e, deck.styles); return slideElements(deck, v); };
+  for (const e of s.elements) e.r ??= resolve(e, deck.styles);
+  const base = slideElements(deck, s);
+  addAlts(base, draw, cardOf, ["done", "todo", "next", "here"]);
+  s.altById = new Map(base.filter((e) => e.customData?.excalideck?.alt).map((e) => [e.id, e.customData.excalideck.alt]));
+  s.ghosts = base.filter((e) => e.opacity === 0 && !s.elements.some((f) => f.id === e.id || e.id.startsWith(f.id + ".")));
+  s.hitById = new Map(ag.sections.flatMap((x) => [[x.card, x.id], ...b.items.filter((e) => e.kind === "image" && e.p?.section === x.id).map((e) => [e.id, x.id])]));
+  s.agendaKind = "overview";
+}
+
+// ── a deck whose agenda is made from its settings (agenda.js): the style's slides, around the sections' own ──
+function compileWithAgenda(deck) {
+  const ag = deck.agenda, plan = agendaPlan(deck), S = agendaStates(plan), drawing = ag.style === "drawing";
+  const [DW, DH] = deck.size, C = drawing ? null : agendaContext(deck, plan);
+  const out = [], counts = new Map();
+  const blockOf = (i) => plan.sections.find((b) => i > b.start && i < b.end);
+  const drawn = (kind, section, tags, extra) => { // the hand-made board, as its own overview, focus and zoom slides
+    const key = AGENDA_SEED_KEY(kind, section, 1); counts.set(key, (counts.get(key) || 0) + 1);
+    const entry = { agenda: { kind, section }, tags, title: null }, s = agendaSlide(deck, entry, new Set(extra.covered || []), counts.get(key));
+    if (kind === "overview") drawnMarks(deck, s, entry, counts.get(key));
+    delete extra.covered;
+    return Object.assign(s, { generated: true }, extra);
+  };
+  const built = (state, title, extra) => {
+    const r = renderState(C, state, ag.style), els = DW === AW && DH === AH ? r.els : scaleTo(r.els, DW / AW);
+    return { key: `@${state.phase}${state.k != null ? "." + plan.cards[state.k].id : ""}`, title, tags: r.tags, w: DW, h: DH, view: r.view, raw: els, generated: true, phase: state.phase, ...extra };
+  };
+  const gen = (state, extra = {}) => {
+    const c = state.k != null ? plan.cards[state.k] : null, title = state.phase === "enter" || state.phase === "walk" ? c.title : ag.title ?? "Agenda";
+    if (!drawing) return built(state, title, extra);
+    const covered = plan.cards.filter((x, i) => state.marks[i] === "done" || (state.phase === "enter" && i === state.k)).map((x) => x.id);
+    const tags = { open: "rise drift", walk: "drift", full: "drift", back: "fade drift", enter: state.fromBack ? "drift" : "fade" }[state.phase];
+    const kind = state.phase === "walk" ? "focus" : state.phase === "enter" ? "zoom" : "overview";
+    return drawn(kind, kind === "overview" ? null : c.id, tags, { ...extra, covered, phase: state.phase });
+  };
+  const firstCard = plan.cards[0]?.start ?? -1;
+  deck.order.forEach((entry, i) => {
+    if (i === firstCard) for (const st of S.opening) out.push(gen(st, { depth: 0, series: "agenda" }));
+    if (entry.agenda) {
+      const c = plan.cards.find((x) => x.start === i);
+      if (!c) return; // off the agenda: no card, no title card; its slides just play
+      if (c.k > 0 && plan.returnsAfter(c.k - 1)) out.push(gen(S.back(c.k), { depth: 1, series: null }));
+      out.push(gen(S.enter(c.k), { depth: 0, series: null, entry: i, enter: true, section: c.id, skip: c.skip || undefined, last: c.n === 0 || undefined })); // an empty section is done once its title card is shown
+      return;
+    }
+    const s = pictureSlide(deck, entry), b = blockOf(i);
+    Object.assign(s, { depth: entry.depth, series: entry.series ?? null, entry: i });
+    if (b) { s.section = b.id; if (b.skip) s.skip = true; if (b.refs.at(-1) === i) s.last = true; }
+    out.push(s);
+  });
+  // A: the agenda with how far the talk has got. One per section (you are in it) and one for anywhere else
+  const asideAt = {};
+  if (plan.cards.length) {
+    if (drawing) {
+      const full = out.findIndex((s) => s.phase === "full");
+      out.forEach((s, i) => { if (i !== full) s.agendaAt = full; });
+    } else {
+      for (const c of plan.cards) { asideAt[c.id] = out.length; out.push(gen(S.aside(c.k), { depth: 0, series: null, aside: true })); }
+      asideAt[""] = out.length; out.push(gen(S.aside(null), { depth: 0, series: null, aside: true }));
+      out.forEach((s) => { if (!s.aside) s.agendaAt = asideAt[s.section && plan.cards.some((c) => c.id === s.section) ? s.section : ""]; });
+    }
+  }
+  for (const s of out) if (s.elements) for (const e of s.elements) e.r ??= resolve(e, deck.styles);
+  out.targets = targetsOf(out);
+  return out;
+}
+const scaleTo = (els, k) => els.map((e) => ({ ...e, x: e.x * k, y: e.y * k, width: e.width * k, height: e.height * k, strokeWidth: e.strokeWidth * k,
+  ...(e.fontSize ? { fontSize: e.fontSize * k } : {}), ...(e.points ? { points: e.points.map(([x, y]) => [x * k, y * k]) } : {}) }));
+
+/** What the built-in styles draw from: the agenda's title, and each card's title, length and picture. */
+export function agendaContext(deck, plan) {
+  const ag = deck.agenda;
+  return { title: ag.title ?? "Agenda", n: plan.cards.length, opt: !ag.even,
+    cards: plan.cards.map((c) => ({ id: c.id, k: c.k, title: c.title, n: c.n, pic: cardPicture(deck, c) })) };
+}
+function cardPicture(deck, c) {
+  const want = c.def.picture;
+  if (want === "none") return null;
+  if (want && deck.images.has(want)) return { image: want };
+  const ref = want ?? (c.refs.length ? deck.order[c.refs[0]].ref : null);
+  if (!ref) return null;
+  try {
+    const [slug, step] = parseRef(ref), at = pictureAt(deck, slug, step), size = at.head.size ?? deck.size;
+    const s = { key: ref, elements: clone(at.elements) };
+    for (const e of s.elements) e.r ??= resolve(e, deck.styles);
+    return { els: slideElements(deck, s), size, bg: deck.background };
+  } catch { return null; }
 }
 
 /** A slide's or step's `timing` line as each listed shape's delay (ms from when its entrances begin). A shape listed
@@ -238,6 +362,7 @@ export function applyTiming(elements, t) {
 
 /** One compiled slide as Excalidraw elements (no frame). `idOf` maps a format id to the Excalidraw id. */
 export function slideElements(deck, s, { ox = 0, oy = 0, frameId = null, idOf = (x) => x, seeds = true } = {}) {
+  if (s.raw) return s.raw.map((e) => remap({ ...structuredClone(e), x: e.x + ox, y: e.y + oy, frameId }, idOf));
   const own = seeds ? deck.seeds.get(s.key) : null;
   const leg = (id) => own?.get(id), seedOf = (id) => { const v = leg(id); return (typeof v === "object" ? v?.seed : v) ?? hashSeed(id); };
   const out = [];
@@ -252,6 +377,14 @@ export function slideElements(deck, s, { ox = 0, oy = 0, frameId = null, idOf = 
   return out;
 }
 
+function remap(e, idOf) {
+  e.id = idOf(e.id);
+  if (e.containerId) e.containerId = idOf(e.containerId);
+  if (e.boundElements) e.boundElements = e.boundElements.map((b) => ({ ...b, id: idOf(b.id) }));
+  for (const k of ["startBinding", "endBinding"]) if (e[k]) e[k] = { ...e[k], elementId: idOf(e[k].elementId) };
+  return e;
+}
+
 /** The whole deck as an .excalidraw scene: one frame per slide, laid out in rows. */
 export function toExcalidrawScene(deck, opts = {}) {
   const slides = opts.slides ?? compileDeck(deck), cols = opts.columns ?? 4;
@@ -259,8 +392,18 @@ export function toExcalidrawScene(deck, opts = {}) {
   const elements = [];
   slides.forEach((s, i) => {
     const fx = (i % cols) * cw, fy = Math.floor(i / cols) * ch, fid = `frame-${i + 1}`;
-    elements.push(...slideElements(deck, s, { ox: fx, oy: fy, frameId: fid, idOf: (id) => `${i + 1}/${id}`, seeds: opts.seeds !== false }));
-    const cd = { ...(s.depth ? { depth: s.depth } : {}), ...(s.series ? { series: s.series } : {}) };
+    const idOf = (id) => `${i + 1}/${id}`, frameOf = (k) => `frame-${k + 1}`;
+    const els = slideElements(deck, s, { ox: fx, oy: fy, frameId: fid, idOf, seeds: opts.seeds !== false });
+    if (s.ghosts) els.push(...s.ghosts.map((g) => remap({ ...structuredClone(g), x: g.x + fx, y: g.y + fy, frameId: fid }, idOf)));
+    for (const e of els) { // links to sections, and how a card looks in each mark
+      const local = e.id.slice(String(i + 1).length + 1), x = e.customData?.excalideck;
+      const alt = s.altById?.get(local) ?? x?.alt, hit = s.hitById?.get(local) ?? x?.hit, to = hit && slides.targets?.[hit];
+      if (alt || to != null) e.customData = { ...e.customData, excalideck: { ...x, ...(alt ? { alt } : {}), ...(to != null ? { goto: frameOf(to) } : {}) } };
+    }
+    elements.push(...els);
+    const cd = { ...(s.depth ? { depth: s.depth } : {}), ...(s.series ? { series: s.series } : {}), ...(s.view && s.raw ? { view: s.view } : {}),
+      ...(s.section ? { section: s.section } : {}), ...(s.last ? { last: true } : {}), ...(s.aside ? { aside: true } : {}), ...(s.skip ? { skip: s.section } : {}),
+      ...(s.agendaAt != null ? { agenda: frameOf(s.agendaAt) } : {}) };
     elements.push({ id: fid, type: "frame", x: fx, y: fy, width: s.w, height: s.h, angle: 0, strokeColor: "#bbb", backgroundColor: "transparent",
       fillStyle: "solid", strokeWidth: 2, strokeStyle: "solid", roughness: 0, opacity: 100, groupIds: [], frameId: null, roundness: null,
       seed: 1, version: 1, versionNonce: 1, isDeleted: false, boundElements: [], updated: 1, link: null, locked: false,

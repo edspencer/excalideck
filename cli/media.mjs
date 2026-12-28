@@ -98,10 +98,15 @@ export async function runRecord(o, out) {
     };
     out.say(`  ${at()}s  slide 1/${count}`);
     await settle();
+    // the talk as presented: → until it stops moving (an agenda's "where we are" slides, which only A reaches, and
+    // sections skipped when presenting aren't in it)
     for (let i = 1; i < count; i++) {
-      out.say(`  ${at()}s  slide ${i + 1}/${count}`);
+      const was = await page.evaluate(() => window.__deck.idx);
       await page.keyboard.press("ArrowRight");
       await page.waitForTimeout(100);
+      const now = await page.evaluate(() => window.__deck.idx);
+      if (now === was) break;
+      out.say(`  ${at()}s  slide ${now + 1}/${count}`);
       await settle();
     }
     const video = page.video();
