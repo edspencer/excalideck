@@ -4,9 +4,12 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, u
 import { CaptureUpdateAction, Excalidraw } from "@excalidraw/excalidraw";
 import { Session } from "./session.js";
 import { outline, entryOf, refOf, rowFor } from "./outline.js";
-import { openScene, generatedScene, computeSave, filesToWrite, changedIds, PAGE, page } from "./editing.js";
+import { openScene, generatedScene, computeSave, filesToWrite, changedIds, plainCanvas, PAGE, page } from "./editing.js";
 import { compileDeck, parseRef } from "../../src/deck/compile.js";
-import { fromScene, openSlide } from "../../src/deck/edit.js";
+import { fromScene, openSlide, componentRef, componentOfRef } from "../../src/deck/edit.js";
+import { makeComponent, placeComponent, resetCopy, overridesOf, detachCopy, renameComponent, deleteComponent, usesOf, slidesShowing, findRepeats, applyRepeats } from "../../src/deck/components.js";
+import { componentSize } from "../../src/deck/compile.js";
+import { Components, MakeDialog, DeleteDialog, RepeatsDialog, filesChanged } from "./Components.jsx";
 import { addStep, deleteStep } from "../../src/deck/steps.js";
 import { addSlide, duplicateBlock, deleteRow, renameSlide, renameSection, moveBlock, shiftBlock, depthRange, addSection, deleteSection, slideFrom } from "../../src/deck/structure.js";
 import { explainAll } from "./words.js";
@@ -34,7 +37,7 @@ export default function App() {
   const [phase, setPhase] = useState("loading");
   const [offer, setOffer] = useState(null);
   const [, bump] = useReducer((x) => x + 1, 0);
-  const [cur, setCur] = useState(null); // { kind: "slide", slug, step } | { kind: "board" } | { kind: "agenda", sel? } | { kind: "generated", entry }
+  const [cur, setCur] = useState(null); // { kind: "slide", slug, step } | { kind: "board" } | { kind: "agenda", sel? } | { kind: "generated", entry } | { kind: "component", name, back, mark }
   const [view, setViewRaw] = useState(() => localStorage.getItem("excalideck.editor.view") || "outline");
   const [navW, setNavW] = useWidth("excalideck.editor.nav", NAV.def, NAV.min, NAV.max);
   const [inspW, setInspW] = useWidth("excalideck.editor.inspector", INSP.def, INSP.min, INSP.max);
@@ -100,7 +103,7 @@ export default function App() {
   }
 
   // ── which slide is open, and its scene ──
-  const refNow = (c = curRef.current) => (!c ? null : c.kind === "slide" ? refOf(c.slug, c.step) : c.kind === "board" ? session.deck.board?.slug : null);
+  const refNow = (c = curRef.current) => (!c ? null : c.kind === "slide" ? refOf(c.slug, c.step) : c.kind === "board" ? session.deck.board?.slug : c.kind === "component" ? componentRef(c.name) : null);
   function fit(w, h) {
     const a = api.current; if (!a) return;
     const { width, height } = a.getAppState();
@@ -125,13 +128,13 @@ export default function App() {
     const sel = select ?? (inPlace ? as.selectedElementIds : {});
     a.addFiles(Object.values(scene.files));
     a.updateScene({ elements: scene.elements, appState: { viewModeEnabled: !!info.readOnly, viewBackgroundColor: SURROUND, selectedElementIds: sel, ...(inPlace ? {} : { editingGroupId: null }) }, captureUpdate: NEVER });
-    a.history.clear();
+    a.history.clear(); loads.current++;
     ed.current = { ...info, size: scene.size, base: d, baseText: { ...session.texts }, basePrint: info.readOnly ? null : session.printed(d), lastDeck: d, lastOpened: info.opened,
       synced: versum(a.getSceneElementsIncludingDeleted()), dirty: false, external: false };
     if (!inPlace) { fit(...scene.size); setScopeRaw("later"); }
     bump();
   }
-  useEffect(() => { if (phase === "ready" && api.current && cur) load(); }, [phase, cur?.kind, cur?.slug, cur?.step, cur?.entry]);
+  useEffect(() => { if (phase === "ready" && api.current && cur) load(); }, [phase, cur?.kind, cur?.slug, cur?.step, cur?.entry, cur?.name]);
   const onApi = useCallback((a) => { if (!api.current) { api.current = a; window.__exd = { api: a, session, ed }; /* for tests and debugging */ setTimeout(() => { if (curRef.current) load(); }, 0); } }, []);
 
   /** Go somewhere else, saving first. */
@@ -210,8 +213,8 @@ export default function App() {
     const files = three
       ? filesToWrite({ disk: session.texts, baseText: session.texts, basePrint: session.printed(session.deck), outPrint: session.printed(res.deck) })
       : filesToWrite({ disk: session.texts, baseText: e.baseText, basePrint: e.basePrint, outPrint: session.printed(res.deck) });
-    const ref = e.ref, title = res.deck.pictures.get(parseRef(ref)[0])?.title ?? ref;
-    const w = await session.write(files, { label: `edit “${title}”`, ref });
+    const ref = e.ref, cn = componentOfRef(ref), title = cn ?? res.deck.pictures.get(parseRef(ref)[0])?.title ?? ref;
+    const w = await session.write(files, { label: cn ? `edit the component “${cn}”` : `edit “${title}”`, ref });
     if (!w.ok) {
       if (w.stale?.length) { e.external = true; setStatus({ kind: "pending", text: "Someone changed the files: merging" }); return; } // the external event retries
       setStatus({ kind: "error", text: `Not saved: ${w.error}` }); e.dirty = true; schedule(3000); return;
@@ -224,6 +227,11 @@ export default function App() {
       setClash(null);
       if (!changedMeanwhile) { const theirs = e.pendingFlash; load({ inPlace: true, select: mapSel(a.getAppState().selectedElementIds, renamed) }); if (theirs?.length) showFlash(theirs); }
       else { ed.current.external = true; schedule(); }
+    } else if (res.report.copies && !changedMeanwhile) {
+      // a copy moved, resized or was pasted: its use line changed, so the canvas starts again from the files (a
+      // paste's parts get their new names), and from them as the new starting point (or it'd be pasted twice)
+      load({ inPlace: true, select: mapSel(a.getAppState().selectedElementIds, renamed) });
+    } else if (res.report.copies) { ed.current.external = true; schedule();
     } else if ((renamed.length || res.report.reshaped) && !changedMeanwhile) {
       const keep = { ...ed.current };
       load({ inPlace: true, select: mapSel(a.getAppState().selectedElementIds, renamed) });
@@ -290,7 +298,7 @@ export default function App() {
   /** Put what's on the canvas on a slide of its own, after this one, and drop it here: nothing is lost either way. */
   async function copyToNew() {
     const a = api.current, e = ed.current, c = curRef.current; if (!a || !e || c?.kind !== "slide") return;
-    const els = fromScene(a.getSceneElements().filter((x) => x.id !== PAGE));
+    const els = fromScene(plainCanvas(a.getSceneElements().filter((x) => x.id !== PAGE)));
     const d = session.deck, row = rowFor(rows, c.slug, c.step);
     const title = `${d.pictures.get(c.slug)?.title ?? c.slug} (my version)`;
     clearTimeout(timer.current); e.dirty = false; e.external = false; setClash(null);
@@ -323,7 +331,8 @@ export default function App() {
     say(`${dir === "undo" ? "Undid" : "Redid"}: ${r.entry.label}`);
     bump();
     const target = r.entry.goto ?? r.entry.ref, c = curRef.current;
-    if (target && target !== refNow()) {
+    if (c?.kind === "component" && !session.deck.components.has(c.name)) { setCur(c.back); return; }
+    if (target && target !== refNow() && !componentOfRef(target)) {
       const [slug, step] = parseRef(target);
       if (session.deck.pictures.has(slug)) { setCur(target === session.deck.board?.slug ? { kind: "board" } : { kind: "slide", slug, step: Math.min(step, session.deck.pictures.get(slug).steps.length + 1) }); return; }
     }
@@ -355,7 +364,7 @@ export default function App() {
     bump();
     const c = curRef.current, d = session.deck;
     const place = typeof then === "function" ? then(r, d) : then;
-    const stillThere = c?.kind === "slide" ? d.pictures.has(c.slug) && c.step <= d.pictures.get(c.slug).steps.length + 1 : c?.kind === "board" ? !!d.board : c?.kind === "agenda" ? true : c?.kind === "generated" ? c.entry < d.order.length : false;
+    const stillThere = c?.kind === "slide" ? d.pictures.has(c.slug) && c.step <= d.pictures.get(c.slug).steps.length + 1 : c?.kind === "board" ? !!d.board : c?.kind === "agenda" ? true : c?.kind === "generated" ? c.entry < d.order.length : c?.kind === "component" ? d.components.has(c.name) : false;
     if (place) setCur(place);
     else if (stillThere) load({ inPlace: true }); // the slide's file may have changed: start from it as it is now
     else { const f = d.order.find((x) => x.ref); setCur(f ? { kind: "slide", slug: parseRef(f.ref)[0], step: parseRef(f.ref)[1] } : null); }
@@ -500,7 +509,7 @@ export default function App() {
   // ── present ──
   async function startPresent(fromStart) {
     await flush();
-    const c = curRef.current, d = session.deck, S = compileDeck(d);
+    const c0 = curRef.current, c = c0?.kind === "component" ? c0.back : c0, d = session.deck, S = compileDeck(d);
     const ofLine = (j) => S.findIndex((s) => s.entry === j && (!s.generated || s.enter)); // the slide a manifest line makes
     let i = 0;
     if (!fromStart && c) {
@@ -519,6 +528,73 @@ export default function App() {
     else if (s) setCur({ kind: "agenda", sel: s.section && d.agenda?.sections.some((x) => x.id === s.section && !x.off) ? s.section : null });
     focusCanvas();
   }
+  // ── components ──
+  const selIds = () => Object.keys(api.current?.getAppState().selectedElementIds || {}).filter((id) => id !== PAGE);
+  /** Make a component from what's selected: it becomes one copy of it, looking the same. */
+  async function makeNow(name) {
+    const ids = ask.ids; setAsk(null);
+    const ref = refNow();
+    const r = await change(`make the component “${name}”`, (d) => makeComponent(d, ref, ids, name));
+    if (r) { selectCopy(r.id); say(`Made the component “${r.name}”. What you selected is a copy of it now, and looks the same.`, ["Undo", () => undoRedo("undo")]); setTab("comps"); }
+  }
+  function selectCopy(id) {
+    setTimeout(() => { const a = api.current; if (!a) return; const els = a.getSceneElements().filter((x) => x.customData?.excalideck?.use?.i === id); if (!els.length) return;
+      a.updateScene({ appState: { selectedElementIds: Object.fromEntries(els.map((x) => [x.id, true])), selectedGroupIds: { [els[0].groupIds.at(-1)]: true } }, captureUpdate: NEVER }); }, 60);
+  }
+  /** Place a copy: with its middle at x,y on the slide (the middle of the slide if not given). */
+  async function placeNow(name, x, y) {
+    const c = curRef.current; if (!c || (c.kind !== "slide" && c.kind !== "component") || ed.current?.readOnly) return say("Open a slide to place a copy on", null, "bad");
+    const [w, h] = componentSize(session.deck, name), [W, H] = ed.current.size;
+    const r = await change(`place the component “${name}”`, (d) => placeComponent(d, refNow(), name, Math.round((x ?? W / 2) - w / 2), Math.round((y ?? H / 2) - h / 2)));
+    if (r) { selectCopy(r.id); say(`Placed a copy of “${name}”`, ["Undo", () => undoRedo("undo")]); }
+  }
+  function dropOnCanvas(ev) {
+    const name = ev.dataTransfer?.getData("text/x-excalideck-component"); if (!name) return;
+    ev.preventDefault(); ev.stopPropagation();
+    const as = api.current.getAppState(), r = wrap.current.getBoundingClientRect();
+    placeNow(name, (ev.clientX - (as.offsetLeft ?? r.left)) / as.zoom.value - as.scrollX, (ev.clientY - (as.offsetTop ?? r.top)) / as.zoom.value - as.scrollY);
+  }
+  async function resetNow(part) {
+    const s = selCopy; if (!s) return;
+    const r = await change(part ? `reset “${part}” on a copy of “${s.c}”` : `reset a copy of “${s.c}”`, (d) => resetCopy(d, refNow(), s.i, part));
+    if (r) { selectCopy(s.i); say(part ? `“${part}” looks like the component again` : "This copy looks like the component again", ["Undo", () => undoRedo("undo")]); }
+  }
+  async function detachNow() {
+    const s = selCopy; if (!s) return;
+    const r = await change(`detach a copy of “${s.c}”`, (d) => detachCopy(d, refNow(), s.i));
+    if (r) say(`Detached: plain shapes now, looking the same. Changes to “${s.c}” won't reach them.`, ["Undo", () => undoRedo("undo")]);
+  }
+  async function editComponent(name) {
+    await flush();
+    const c = curRef.current, back = c?.kind === "component" ? c.back : c;
+    setCur({ kind: "component", name, back, mark: session.undoStack.length });
+  }
+  async function leaveComponent(discard) {
+    const c = curRef.current; if (c?.kind !== "component") return;
+    await flush();
+    if (discard) { while (session.undoStack.length > c.mark) { const r = await session.step("undo"); if (!r.ok) { say(`Couldn't undo it all: ${r.why || r.error}`, null, "bad"); break; } } bump(); }
+    setCur(c.back ?? null);
+    if (discard) say(`Put “${c.name}” back as it was`);
+  }
+  async function renameComp(from, to) {
+    const r = await change(`rename the component “${from}”`, (d) => renameComponent(d, from, to));
+    if (r && r.name !== from) { if (curRef.current?.kind === "component" && curRef.current.name === from) setCur({ ...curRef.current, name: r.name }); say(`Renamed it “${r.name}”`, ["Undo", () => undoRedo("undo")]); }
+  }
+  async function deleteComp(name, uses) {
+    setAsk(null);
+    const r = await change(`delete the component “${name}”`, (d) => deleteComponent(d, name, { uses }));
+    if (r) say(uses === "delete" ? `Deleted “${name}” and its copies` : `Deleted “${name}”. Its copies are plain shapes now, looking the same.`, ["Undo", () => undoRedo("undo")]);
+  }
+  function previewRepeats(g, chosen, name) {
+    try { const r = applyRepeats(session.deck, g, chosen, name); return { deck: r.deck, name: r.name, made: r.made, files: filesChanged(session.deck, r.deck) }; }
+    catch (err) { return { error: err.message }; }
+  }
+  async function applyRepeatsNow(g, chosen, name) {
+    setAsk(null);
+    const r = await change(`make the component “${name}” from repeats`, (d) => applyRepeats(d, g, chosen, name));
+    if (r) { say(`Made “${r.name}”: ${r.made} shapes are copies of it now, looking the same.`, ["Undo", () => undoRedo("undo")]); setTab("comps"); }
+  }
+
   /** Move a section and its slides before or after another one (the agenda page's drag and arrows). */
   function moveSection(fromId, toId, after) {
     const r = (id) => rows.find((x) => x.kind === "section" && x.section === id);
@@ -582,13 +658,13 @@ export default function App() {
   }, [phase]);
 
   // what the canvas shows, for overlays (one update per frame at most, and only when something we draw depends on it)
-  const raf = useRef();
+  const raf = useRef(), loads = useRef(0);
   function trackView(els, as) {
     cancelAnimationFrame(raf.current);
     raf.current = requestAnimationFrame(() => setVs((v) => {
       const sel = Object.keys(as.selectedElementIds || {}), ver = versum(els), tool = as.activeTool?.type;
-      if (v && v.scrollX === as.scrollX && v.scrollY === as.scrollY && v.zoom === as.zoom.value && v.ver === ver && v.sel.join() === sel.join() && v.tool === tool && v.editing === !!as.editingTextElement && v.w === as.width) return v;
-      return { scrollX: as.scrollX, scrollY: as.scrollY, zoom: as.zoom.value, sel, ver, tool, editing: !!as.editingTextElement, w: as.width, els };
+      if (v && v.scrollX === as.scrollX && v.scrollY === as.scrollY && v.zoom === as.zoom.value && v.ver === ver && v.sel.join() === sel.join() && v.tool === tool && v.editing === !!as.editingTextElement && v.w === as.width && v.ld === loads.current) return v;
+      return { ld: loads.current, scrollX: as.scrollX, scrollY: as.scrollY, zoom: as.zoom.value, sel, ver, tool, editing: !!as.editingTextElement, w: as.width, els };
     }));
   }
 
@@ -612,18 +688,38 @@ export default function App() {
   const k = strip.findIndex((m) => m.slug === c?.slug && m.step === c?.step), n = strip.length;
   const own = pic ? pic.steps.length + 1 : 0; // this slide's own steps, which a change can reach
   const sectionOf = (r) => { const k = rows.indexOf(r); for (let j = k; j >= 0; j--) if (rows[j].kind === "section") return rows[j]; return null; };
-  const title = c?.kind === "slide" ? pic?.title ?? c.slug : c?.kind === "board" ? "Agenda board" : c?.kind === "agenda" ? (c.sel ? deck?.agenda?.sections.find((x) => x.id === c.sel)?.title : "Agenda") : c?.kind === "generated" ? slides[c.entry]?.title : "";
-  const crumbs = c?.kind === "agenda" ? ["Agenda", c.sel ? title : null].filter(Boolean) : [row && sectionOf(row)?.title, row?.kind === "slide" ? row.title : title, n > 1 ? `step ${k + 1} of ${n}` : null].filter(Boolean);
+  const title = c?.kind === "slide" ? pic?.title ?? c.slug : c?.kind === "board" ? "Agenda board" : c?.kind === "agenda" ? (c.sel ? deck?.agenda?.sections.find((x) => x.id === c.sel)?.title : "Agenda") : c?.kind === "generated" ? slides[c.entry]?.title : c?.kind === "component" ? `Component “${c.name}”` : "";
+  const crumbs = c?.kind === "component" ? ["Components", c.name] : c?.kind === "agenda" ? ["Agenda", c.sel ? title : null].filter(Boolean) : [row && sectionOf(row)?.title, row?.kind === "slide" ? row.title : title, n > 1 ? `step ${k + 1} of ${n}` : null].filter(Boolean);
   const live = useMemo(() => {
     if (!vs || !e || e.readOnly || own < 2) return [];
-    try { return changedIds(e.opened, { elements: vs.els.filter((x) => x.id !== PAGE && !x.isDeleted) }); } catch { return []; }
-  }, [vs?.ver, e?.opened, own]);
+    try { return changedIds(e.opened, { elements: plainCanvas(vs.els.filter((x) => x.id !== PAGE && !x.isDeleted)) }); } catch { return []; }
+  }, [vs?.ver, vs?.ld, e?.opened, own]);
   const removedToo = useMemo(() => {
     if (!vs || !e || e.readOnly || own < 2) return 0;
     const now = new Set(vs.els.filter((x) => !x.isDeleted).map((x) => x.id));
     return fromScene(e.opened.elements).filter((x) => !now.has(x.id)).length;
-  }, [vs?.ver, e?.opened, own]);
+  }, [vs?.ver, vs?.ld, e?.opened, own]);
   const nChanged = live.length + removedToo;
+  // components: the copy selected (all of one copy's parts, and nothing else), what could become one, where each is used
+  const selCopy = useMemo(() => {
+    if (!vs || !e || e.readOnly || !vs.sel.length) return null;
+    const by = new Map(vs.els.map((x) => [x.id, x])), tags = vs.sel.map((id) => by.get(id)?.customData?.excalideck?.use);
+    if (tags.some((t) => !t) || new Set(tags.map((t) => t.i)).size !== 1) return null;
+    const { i, c: comp } = tags[0], ref = e.ref;
+    let own = true; try { resetCopy(deck, ref, i); } catch { own = false; }
+    return { i, c: comp, own, over: own ? overridesOf(deck, ref, i) : [] };
+  }, [vs?.sel.join(), vs?.ver, vs?.ld, deck, e?.ref]);
+  const makeCount = useMemo(() => {
+    if (!vs || !e || e.readOnly || c?.kind !== "slide" || c.step !== 1) return 0;
+    const by = new Map(vs.els.map((x) => [x.id, x]));
+    return vs.sel.map((id) => by.get(id)).filter((x) => x && !x.isDeleted && !(x.type === "text" && x.containerId)).length;
+  }, [vs?.sel.join(), vs?.ver, vs?.ld, c?.kind, c?.step]);
+  const compUses = useMemo(() => {
+    const m = new Map(); if (!deck || tab !== "comps" && c?.kind !== "component") return m;
+    for (const name of deck.components.keys()) { try { m.set(name, slidesShowing(deck, name)); } catch { m.set(name, []); } }
+    return m;
+  }, [deck, tab, c?.kind]);
+  const goRef = (ref) => { const [slug, step] = parseRef(ref); if (deck.pictures.has(slug)) go({ kind: "slide", slug, step }); };
   // a change reaches this slide's own steps (a series' other slides are files of their own)
   const k0 = k - (c?.step ?? 1) + 1, sn = (j) => k0 + j; // a step of this slide, as numbered in the strip
   const scopeOpts = !c || c.kind !== "slide" || own < 2 ? [] : c.step === own ? [["later", `Step ${sn(c.step)} only`], ["all", own === n ? `All ${own} steps` : `Steps ${sn(1)}–${sn(own)}`]]
@@ -657,7 +753,7 @@ export default function App() {
   const navShown = Math.min(navW, Math.max(NAV.min, winW - (inspector ? INSP.min : 0) - CANVAS_MIN));
   const insp = inspector ? Math.min(inspW, Math.max(INSP.min, winW - navShown - CANVAS_MIN)) : 0;
   return (
-    <div className={`app${inspector ? "" : " no-insp"}${inspector && slot ? " dock-style" : " hide-style"}`}
+    <div className={`app${cur?.kind === "component" ? " is-original" : ""}${inspector ? "" : " no-insp"}${inspector && slot ? " dock-style" : " hide-style"}`}
       style={{ "--nav": `${navShown}px`, "--insp": `${insp}px`, ...(slot ? { "--st-top": `${slot.top}px`, "--st-h": `${slot.h}px` } : {}) }}>
       <header className="top">
         <div className="deckcell"><span className="deckname" title={`Editing the deck folder ${session.name}`}>{deck?.title || session.name.replace(/\.deck$/, "")}</span></div>
@@ -690,9 +786,19 @@ export default function App() {
           <button className="btn sm" onClick={clash.both ? () => settle("theirs") : dropMine} title="Show the slide as the files have it">{clash.both ? "Use the file's" : "Undo my change"}</button>
           {c?.kind === "slide" && <button className="btn sm" onClick={copyToNew} title="Put what's here on a new slide after this one, and leave this one as the files have it">Copy mine to a new slide</button>}
         </div>}
-        <div className="canvas" ref={wrap}>
+        {c?.kind === "component" && <div className="banner orig-banner" role="status">
+          <span>{I.comp} <b>Editing the component “{c.name}”.</b> {(() => { const u = compUses.get(c.name) ?? [], n = usesOf(deck, c.name).length, sl = new Set(u.map((x) => x.ref.split(":")[0])).size; return n ? `Every copy changes with it: ${plural(n, "copy")}${n === 1 ? "" : ""} on ${plural(sl, "slide")}, except where a copy has its own.` : "It isn't used on any slide yet."; })()}</span>
+          <button className="btn sm ghost" onClick={() => leaveComponent(true)} disabled={session.undoStack.length <= c.mark && !e?.dirty} title="Put the component back as it was when you started editing it">Discard</button>
+          <button className="btn sm primary" onClick={() => leaveComponent(false)}>Done</button>
+        </div>}
+        <div className="canvas" ref={wrap} onDragOverCapture={(ev) => { if (ev.dataTransfer.types.includes("text/x-excalideck-component")) { ev.preventDefault(); ev.dataTransfer.dropEffect = "copy"; } }} onDropCapture={dropOnCanvas}>
           <Excalidraw excalidrawAPI={onApi} initialData={INITIAL} onChange={onChange} UIOptions={UI} />
           {vs && c?.kind === "slide" && k > 0 && showNew && prevIds && !playing && vs.els.filter((x) => !x.isDeleted && x.id !== PAGE && !prevIds.has(x.id) && !(x.type === "text" && x.containerId)).map((x) => box(x, 4, "ov-new"))}
+          {vs && selCopy && !playing && (() => { const ps = vs.els.filter((x) => !x.isDeleted && x.customData?.excalideck?.use?.i === selCopy.i && !(x.type === "text" && x.containerId)); if (!ps.length) return null;
+            const bs = ps.map(bbox), x0 = Math.min(...bs.map((b) => b[0])), y0 = Math.min(...bs.map((b) => b[1])), x1 = Math.max(...bs.map((b) => b[0] + b[2])), y1 = Math.max(...bs.map((b) => b[1] + b[3]));
+            return box({ id: selCopy.i, x: x0, y: y0, width: x1 - x0, height: y1 - y0 }, 8, "ov-comp", `${selCopy.c}${selCopy.over.length ? " · own changes" : ""}`); })()}
+          {vs && makeCount > 0 && !selCopy && tab !== "comps" && !vs.editing && <button className="make-float" style={(() => { const by = new Map(vs.els.map((x) => [x.id, x])), bs = vs.sel.map((id) => by.get(id)).filter(Boolean).map(bbox); const [vx, vy] = toView(Math.max(...bs.map((b) => b[0] + b[2])), Math.min(...bs.map((b) => b[1]))); return { left: vx + 10, top: Math.max(4, vy - 34) }; })()}
+            onClick={() => setAsk({ kind: "make", ids: selIds() })} title="Make a component from the selected shapes">{I.comp} Make component</button>}
           {vs && flash && vs.els.filter((x) => flash.ids.has(x.id)).map((x) => box(x, 6, "ov-agent", "Changed in the files"))}
           {c?.kind === "agenda" && deck && <Agenda deck={deck} slides={slides} rows={rows} thumbs={lineThumbs} sel={c.sel ?? null} setSel={(sel) => setCur((x) => (x?.kind === "agenda" ? { ...x, sel } : x))}
             change={change} moveSection={moveSection} openSlide={(j) => { const [slug, step] = parseRef(deck.order[j].ref); go({ kind: "slide", slug, step }); }}
@@ -734,11 +840,15 @@ export default function App() {
       {inspector && <Splitter side="right" label="Resize the inspector" width={insp} setWidth={setInspW} def={INSP.def} min={INSP.min} max={INSP.max} room={room(navShown)} />}
       {inspector && (
         <aside className="insp" aria-label="Inspector">
-          <div className="tabs insp-tabs" role="tablist">{[["style", "Style"], ["animate", "Animate"]].map(([t, l]) => (
+          <div className="tabs insp-tabs" role="tablist">{[["style", "Style"], ["animate", "Animate"], ["comps", "Components"]].map(([t, l]) => (
             <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>{l}</button>))}</div>
-          {tab === "animate" ? <div className="pane anim">
+          {tab === "comps" ? (deck && <Components deck={deck} uses={compUses} sel={selCopy} makeCount={makeCount} editing={c?.kind === "component"}
+              onMake={() => setAsk({ kind: "make", ids: selIds() })} onPlace={(n) => placeNow(n)} onEdit={editComponent} onDetach={detachNow} onReset={resetNow}
+              onRename={renameComp} onDelete={(n) => setAsk({ kind: "delcomp", name: n, n: usesOf(deck, n).length, slides: new Set((compUses.get(n) ?? []).map((x) => x.ref.split(":")[0])).size, inside: usesOf(deck, n).some((x) => x.comp) })}
+              onGo={goRef} onRepeats={async () => { await flush(); setAsk({ kind: "repeats", groups: findRepeats(session.deck) }); }} />)
+          : tab === "animate" ? <div className="pane anim">
               {c?.kind === "slide" && headOf(deck, c) ? <Animate head={headOf(deck, c)} stepNo={k >= 0 ? k + 1 : c.step} els={vs?.els} prevIds={prevIds} write={writeHead} preview={preview} playing={playing} readOnly={!!e?.readOnly} />
-                : <p className="hint">{c?.kind === "agenda" ? "The agenda moves by itself, in the style you pick on the page: the walk-through, each section's title card, and the returns. There's nothing to time here. Press Play on the page to see it; in Present, A shows the agenda from any slide." : c?.kind === "board" ? "The agenda board's cards zoom to their sections; it has no arrival of its own to set." : "Made by Excalideck from the agenda board, so its animation is set there."}</p>}
+                : <p className="hint">{c?.kind === "agenda" ? "The agenda moves by itself, in the style you pick on the page: the walk-through, each section's title card, and the returns. There's nothing to time here. Press Play on the page to see it; in Present, A shows the agenda from any slide." : c?.kind === "board" ? "The agenda board's cards zoom to their sections; it has no arrival of its own to set." : c?.kind === "component" ? "A component arrives with the slide or step its copy is on: set that on the slide. Its parts keep their names, so they morph from slide to slide." : "Made by Excalideck from the agenda board, so its animation is set there."}</p>}
             </div>
             : styleable ? <div className="style-slot" ref={slotRef} />
             : <div className="pane"><p className="hint">{c?.kind === "agenda" ? "Pick a style on the page. Every style uses your sections' titles and pictures." : e?.readOnly ? "This slide is made for you, so there's nothing to style here." : "Select something on the slide, or pick a drawing tool, to set its colour, stroke and text."}</p>
@@ -756,6 +866,11 @@ export default function App() {
           </div>
         </div>
       </div>}
+      {ask?.kind === "make" && api.current && <MakeDialog api={api.current} ids={ask.ids} onCancel={() => setAsk(null)} onMake={makeNow} />}
+      {ask?.kind === "delcomp" && (ask.inside ? <div className="dialog-back" onMouseDown={(ev) => { if (ev.target === ev.currentTarget) setAsk(null); }}><div className="dialog" role="dialog"><h3>“{ask.name}” is inside another component</h3><p className="hint">Delete or detach it there first: edit that component, select its copy of “{ask.name}”, and press Detach.</p><div className="acts"><button className="btn primary" autoFocus onClick={() => setAsk(null)}>OK</button></div></div></div>
+        : <DeleteDialog name={ask.name} n={ask.n} slides={ask.slides} onCancel={() => setAsk(null)} onDelete={(how) => deleteComp(ask.name, how)} />)}
+      {ask?.kind === "repeats" && <RepeatsDialog deck={deck} groups={ask.groups} thumbOf={(slug) => lineThumbs.get(entryOf(deck, slug, 1))} titleOf={(slug) => deck.pictures.get(slug)?.title ?? slug}
+        preview={previewRepeats} onApply={applyRepeatsNow} onCancel={() => setAsk(null)} />}
       {present && <Present frame={present.frame} onEnd={endPresent} />}
     </div>
   );

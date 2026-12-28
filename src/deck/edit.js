@@ -307,7 +307,7 @@ export function saveSlide(deck, opened, savedElements, { current, prefer } = {})
   let before, afterAll;
   try { before = compileDeck(target); afterAll = compileDeck(d); }
   catch (e) { report.conflicts.push(`the rest of the deck would break: ${e.message}`); return { deck: target, report, saved: false }; }
-  const sig = (sl) => JSON.stringify(sl.elements.map(({ part, inherited, ...e }) => e));
+  const sig = (sl) => JSON.stringify(sl.elements ? sl.elements.map(({ part, inherited, ...e }) => e) : sl.raw ?? sl); // an agenda slide is drawn from raw
   report.alsoChanges = afterAll.map((sl, i) => (sl.key !== ref && sig(sl) !== sig(before[i]) ? `${i + 1} ${sl.key}` : null)).filter(Boolean);
   return { deck: d, report, saved: true };
 }

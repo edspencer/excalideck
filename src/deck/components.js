@@ -82,13 +82,13 @@ function renameShapes(deck, slug, map, { lines = true, before = deck } = {}) {
   const refs = dependents(before, slug), full = new Map(map);
   for (const [a, b] of map) full.set(a + ".t", b + ".t");
   // the seeds each shape had, on each ref that shows it
-  const present = new Map(refs.map((ref) => { try { const [s, k] = parseRef(ref); return [ref, new Set(pictureAt(before, s, k).elements.map((e) => e.id))]; } catch { return [ref, new Set()]; } }));
+  const present = new Map(refs.map((ref) => { try { const [s, k] = parseRef(ref); return [ref, new Map(pictureAt(before, s, k).elements.map((e) => [e.id, e]))]; } catch { return [ref, new Map()]; } }));
   for (const ref of refs) {
     const m = new Map(deck.seeds.get(ref) ?? []), here = present.get(ref);
     let touched = false;
     for (const [a, b] of full) {
-      const shape = a.endsWith(".t") ? a.slice(0, -2) : a;
-      if (!here.has(shape) && !m.has(a)) continue;
+      const shape = a.endsWith(".t") ? a.slice(0, -2) : a, e = here.get(shape);
+      if (!m.has(a) && (!e || (shape !== a && (e.text == null || e.kind === "text")))) continue; // a label's only if it has one
       const v = m.has(a) ? m.get(a) : hashSeed(a);
       m.delete(a); m.set(b, v); touched = true;
     }
@@ -109,7 +109,7 @@ function look(deck, s) {
   return slideElements(deck, s).map((e) => {
     const o = {};
     for (const [k, v] of Object.entries(e)) if (!LOOK_SKIP.has(k)) o[k] = k === "startBinding" || k === "endBinding" ? (v ? { ...v, elementId: null } : v) : v;
-    if (o.customData?.excalideck) { const x = { ...o.customData.excalideck }; delete x.use; o.customData = { ...o.customData, excalideck: x }; }
+    if (o.customData?.excalideck) { const x = { ...o.customData.excalideck }; delete x.use; delete x.key; /* key: how the agenda pairs shapes for a morph, made from their ids */ o.customData = { ...o.customData, excalideck: x }; }
     if (e._z != null) o._z = e._z;
     return JSON.stringify(o, (k, v) => (typeof v === "number" ? Math.round(v * 100) / 100 : v));
   });
@@ -388,7 +388,21 @@ export function copyEdits(deck, opened, elements, tags) {
     }
     return d;
   };
-  return { apply, ids, moved: moves.length, pasted: plan.length };
+  // the copies that moved, resized or arrived whole (after apply): Excalidraw rebinds their arrows as it moves them,
+  // which isn't a change of theirs
+  const whole = () => new Set([...moves.map((m) => m.i), ...plan.map((x) => x.id).filter(Boolean)]);
+  return { apply, ids, moved: moves.length, pasted: plan.length, whole };
+}
+/** Arrows inside a copy that moved whole keep the bindings the component gives them (`opened`: after the move). */
+export function keepInnerBindings(elements, opened, whole) {
+  if (!whole.size) return elements;
+  const was = new Map(opened.elements.map((e) => [e.id, e])), inst = (id) => String(id).split(".")[0];
+  return elements.map((e) => {
+    if (e.type !== "arrow" || !whole.has(inst(e.id)) || !was.has(e.id)) return e;
+    const o = was.get(e.id), out = { ...e };
+    for (const k of ["startBinding", "endBinding"]) if (e[k] && o[k] && e[k].elementId === o[k].elementId) out[k] = o[k];
+    return out;
+  });
 }
 const box = (els) => { const x0 = Math.min(...els.map((e) => e.x)), y0 = Math.min(...els.map((e) => e.y)); return [x0, y0, Math.max(...els.map((e) => e.x + e.width)) - x0 || 1, Math.max(...els.map((e) => e.y + e.height)) - y0 || 1]; };
 /** The canvas elements with pasted parts renamed to the ids their new copy gives them (and what points at them). */
