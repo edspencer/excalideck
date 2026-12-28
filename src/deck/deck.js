@@ -4,12 +4,22 @@
 //   styles.exd          `style` and `component` definitions
 //   slides/<slug>.exd   a picture (`slide …`) and its steps (`step …`), or the agenda's board (`board …`)
 //   seeds.exd           optional: Rough.js seeds per slide and element, kept from a converted .excalidraw file
+//
+// Comments (# …) and blank lines are kept: each run of them belongs to the line after it (`pre`), and a run at the
+// end of a file to the file (`tail`), so a file that's parsed and printed comes back as it was.
 import { tokenize, parseTokens, parseElement, printElement, propTokens, TYPE, r2 } from "./format.js";
 
 export const FORMAT_VERSION = 1;
 const AGENDA = new Set(["overview", "focus", "zoom"]);
 const indentOf = (line) => line.match(/^ */)[0].length;
 const isBlank = (line) => !line.trim() || /^\s*#(\s|$)/.test(line);
+const linesOf = (text) => { const l = text.split("\n"); if (l.at(-1) === "") l.pop(); return l; };
+/** Collects comment and blank lines, to hand to the next line that means something. */
+function notes() {
+  let held = [];
+  return { hold: (line) => held.push(line), take: () => { const t = held; held = []; return t.length ? t : undefined; } };
+}
+const keep = (o, pre) => { if (pre) o.pre = pre; return o; };
 const q = (s) => JSON.stringify(s);
 
 /** A new, empty deck model. */
@@ -72,17 +82,17 @@ export function overrideFields(tokens) {
 }
 
 function parseStyles(text, deck) {
-  const lines = text.split("\n");
+  const lines = linesOf(text), nb = notes();
   let comp = null;
   lines.forEach((line, n) => {
-    if (isBlank(line)) return;
+    if (isBlank(line)) return nb.hold(line);
     try {
-      if (comp && indentOf(line) > 0) { comp.items.push(parseItem(line)); return; }
+      if (comp && indentOf(line) > 0) { comp.items.push(keep(parseItem(line), nb.take())); return; }
       comp = null;
       const tk = tokenize(line);
       if (tk[0] === "style") {
         const [, name, ...rest] = tk;
-        const st = { name, kind: null, base: null, p: {} };
+        const st = keep({ name, kind: null, base: null, p: {} }, nb.take());
         if (rest[0] && TYPE[rest[0]]) st.kind = rest.shift();
         const f = parseTokens(rest);
         if (f.style) st.base = f.style;
@@ -91,11 +101,12 @@ function parseStyles(text, deck) {
         deck.styles.set(name, st);
       } else if (tk[0] === "component") {
         const [, name, size] = tk, m = /^([\d.]+)x([\d.]+)$/.exec(size || "");
-        comp = { name, w: m ? +m[1] : null, h: m ? +m[2] : null, items: [] };
+        comp = keep({ name, w: m ? +m[1] : null, h: m ? +m[2] : null, items: [] }, nb.take());
         deck.components.set(name, comp);
       } else throw new Error(`expected style or component, not "${tk[0]}"`);
     } catch (e) { throw where("styles.exd", n, e); }
   });
+  deck.stylesTail = nb.take();
 }
 
 function header(tk) {
@@ -112,52 +123,58 @@ function header(tk) {
 }
 
 function parsePictureFile(slug, text, deck) {
-  const file = `slides/${slug}.exd`, lines = text.split("\n");
+  const file = `slides/${slug}.exd`, lines = linesOf(text), nb = notes();
   let pic = null, cur = null;
   lines.forEach((line, n) => {
-    if (isBlank(line)) return;
+    if (isBlank(line)) return nb.hold(line);
     try {
       const tk = tokenize(line);
       if (tk[0] === "slide" || tk[0] === "board") {
         if (pic) throw new Error("only one slide or board per file (use step for build-ups)");
-        pic = { slug, board: tk[0] === "board", ...header(tk.slice(1)), items: [], steps: [], variants: [] };
+        pic = keep({ slug, board: tk[0] === "board", ...header(tk.slice(1)), items: [], steps: [], variants: [] }, nb.take());
         cur = pic.items;
         if (pic.board) deck.board = pic; else deck.pictures.set(slug, pic);
       } else if (tk[0] === "step") {
         if (!pic || pic.board) throw new Error("step before slide");
-        const st = { ...header(tk.slice(1)), ops: [] };
+        const st = keep({ ...header(tk.slice(1)), ops: [] }, nb.take());
         pic.steps.push(st); cur = st.ops;
       } else if (tk[0] === "visited" || tk[0] === "current") {
         if (!pic?.board) throw new Error(`${tk[0]} lines belong in the agenda's board`);
-        pic.variants.push({ state: tk[0], id: tk[1], f: parseTokens(tk.slice(2)) });
+        pic.variants.push(keep({ state: tk[0], id: tk[1], f: parseTokens(tk.slice(2)) }, nb.take()));
       } else {
         if (!pic) throw new Error("a slide file starts with `slide \"Title\"`");
-        cur.push(parseItem(line));
+        cur.push(keep(parseItem(line), nb.take()));
       }
     } catch (e) { throw where(file, n, e); }
   });
   if (!pic) throw new Error(`${file}: empty`);
+  const tail = nb.take(); if (tail) pic.tail = tail;
 }
 
 function parseManifest(text, deck) {
-  const lines = text.split("\n");
+  const lines = linesOf(text), nb = notes();
   let inAgenda = false;
+  deck.pre = {};
   lines.forEach((line, n) => {
-    if (isBlank(line)) return;
+    if (isBlank(line)) return nb.hold(line);
     try {
       const tk = tokenize(line), ind = indentOf(line);
       if (inAgenda && ind > 0 && tk[0] === "section") {
-        const [, id, ...rest] = tk, s = { id, card: null, title: null };
+        const [, id, ...rest] = tk, s = keep({ id, card: null, title: null }, nb.take());
         for (const t of rest) { if (t[0] === '"') s.title = JSON.parse(t); else if (t.startsWith("card=")) s.card = t.slice(5); else throw new Error(`don't understand "${t}" on a section`); }
         deck.agenda.sections.push(s); return;
       }
       inAgenda = false;
+      // the deck's name: `title "…"` (a slide can be called title, but its line never has a quoted string after it)
+      const isTitle = ind === 0 && tk[0] === "title" && tk.length === 2 && tk[1][0] === '"';
+      if (ind === 0 && (isTitle || ["excalideck", "size", "background"].includes(tk[0]))) { const p = nb.take(); if (p) deck.pre[isTitle ? "title" : tk[0]] = p; }
+      if (isTitle) { deck.title = JSON.parse(tk[1]); return; }
       if (ind === 0 && tk[0] === "excalideck") { deck.version = Number(tk[1]); if (deck.version > FORMAT_VERSION) throw new Error(`made by a newer excalideck (format ${tk[1]})`); return; }
       if (ind === 0 && tk[0] === "size") { const m = /^([\d.]+)x([\d.]+)$/.exec(tk[1]); deck.size = [+m[1], +m[2]]; return; }
       if (ind === 0 && tk[0] === "background") { deck.background = tk[1][0] === '"' ? JSON.parse(tk[1]) : tk[1]; return; }
-      if (ind === 0 && tk[0] === "agenda") { deck.agenda = { board: tk[1], sections: [] }; inAgenda = true; return; }
+      if (ind === 0 && tk[0] === "agenda") { deck.agenda = keep({ board: tk[1], sections: [] }, nb.take()); inAgenda = true; return; }
       if (ind % 2) throw new Error("indent the outline by two spaces per level");
-      const entry = { depth: ind / 2, ref: null, agenda: null, series: null, tags: null, mark: null, title: null };
+      const entry = keep({ depth: ind / 2, ref: null, agenda: null, series: null, tags: null, mark: null, title: null }, nb.take());
       let rest;
       if (AGENDA.has(tk[0])) {
         entry.agenda = { kind: tk[0], section: tk[0] === "overview" ? null : tk[1] };
@@ -175,6 +192,7 @@ function parseManifest(text, deck) {
       deck.order.push(entry);
     } catch (e) { throw where("deck.exd", n, e); }
   });
+  const tail = nb.take(); if (tail) deck.manifestTail = tail;
 }
 
 function parseSeeds(text, deck) {
@@ -222,33 +240,38 @@ const r = (v) => String(r2(v));
 
 /** Print a deck model as its files: { path: text }. */
 export function printDeck(deck, notes = {}) {
-  const out = {};
-  const m = [`excalideck ${deck.version}`, `size ${deck.size[0]}x${deck.size[1]}`, `background ${deck.background}`];
+  const out = {}, pre = deck.pre || {};
+  const m = [...(pre.excalideck || []), `excalideck ${deck.version}`];
+  if (deck.title != null) m.push(...(pre.title || []), `title ${q(deck.title)}`);
+  m.push(...(pre.size || []), `size ${deck.size[0]}x${deck.size[1]}`, ...(pre.background || []), `background ${deck.background}`);
   if (deck.agenda) {
-    m.push("", `agenda ${deck.agenda.board}`);
-    for (const s of deck.agenda.sections) m.push(`  section ${s.id} card=${s.card}${s.title != null ? " " + q(s.title) : ""}`);
+    m.push(...(deck.agenda.pre || [""]), `agenda ${deck.agenda.board}`);
+    for (const s of deck.agenda.sections) m.push(...(s.pre || []), `  section ${s.id} card=${s.card}${s.title != null ? " " + q(s.title) : ""}`);
   }
-  m.push("");
-  for (const e of deck.order) {
+  if (!deck.order.length && !deck.manifestTail) m.push("");
+  deck.order.forEach((e, i) => {
     const head = e.agenda ? (e.agenda.section ? `${e.agenda.kind} ${e.agenda.section}` : e.agenda.kind) : e.ref;
-    m.push(`${"  ".repeat(e.depth)}${head}${e.title != null ? " " + q(e.title) : ""}${tagsOf(e.tags)}${e.series ? ` series=${e.series}` : ""}${e.mark != null ? (e.mark ? " mark" : " nomark") : ""}${e.view ? ` view=${e.view.join(",")}` : ""}`);
-  }
+    m.push(...(e.pre || (i === 0 ? [""] : [])), `${"  ".repeat(e.depth)}${head}${e.title != null ? " " + q(e.title) : ""}${tagsOf(e.tags)}${e.series ? ` series=${e.series}` : ""}${e.mark != null ? (e.mark ? " mark" : " nomark") : ""}${e.view ? ` view=${e.view.join(",")}` : ""}`);
+  });
+  m.push(...(deck.manifestTail || []));
   out["deck.exd"] = m.join("\n") + "\n";
   if (deck.styles.size || deck.components.size) {
     const s = [];
     if (notes.styles) s.push(...notes.styles.map((l) => "# " + l), "");
-    for (const st of deck.styles.values()) s.push(`style ${st.name}${st.kind ? " " + st.kind : ""}${st.base ? " ." + st.base : ""} ${propTokens(st.kind || "rect", st.p).join(" ")}`.trimEnd());
+    for (const st of deck.styles.values()) s.push(...(st.pre || []), `style ${st.name}${st.kind ? " " + st.kind : ""}${st.base ? " ." + st.base : ""} ${propTokens(st.kind || "rect", st.p).join(" ")}`.trimEnd());
     for (const c of deck.components.values()) {
-      s.push("", `component ${c.name}${c.w != null ? ` ${c.w}x${c.h}` : ""}`);
-      for (const it of c.items) s.push("  " + printItem(it));
+      s.push(...(c.pre || [""]), `component ${c.name}${c.w != null ? ` ${c.w}x${c.h}` : ""}`);
+      for (const it of c.items) s.push(...(it.pre || []), "  " + printItem(it));
     }
+    s.push(...(deck.stylesTail || []));
     out["styles.exd"] = s.join("\n") + "\n";
   }
   for (const pic of [...deck.pictures.values(), ...(deck.board ? [deck.board] : [])]) {
-    const l = [headerLine(pic.board ? "board" : "slide", pic)];
-    for (const it of pic.items) l.push(printItem(it));
-    for (const v of pic.variants || []) l.push(`${v.state} ${v.id} ${changeTokens(v.f).join(" ")}`);
-    for (const st of pic.steps || []) { l.push("", headerLine("step", st)); for (const op of st.ops) l.push(printItem(op)); }
+    const l = [...(pic.pre || []), headerLine(pic.board ? "board" : "slide", pic)];
+    for (const it of pic.items) l.push(...(it.pre || []), printItem(it));
+    for (const v of pic.variants || []) l.push(...(v.pre || []), `${v.state} ${v.id} ${changeTokens(v.f).join(" ")}`);
+    for (const st of pic.steps || []) { l.push(...(st.pre || [""]), headerLine("step", st)); for (const op of st.ops) l.push(...(op.pre || []), printItem(op)); }
+    l.push(...(pic.tail || []));
     out[`slides/${pic.slug}.exd`] = l.join("\n") + "\n";
   }
   if (deck.seeds.size) {

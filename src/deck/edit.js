@@ -250,7 +250,7 @@ export function saveSlide(deck, opened, savedElements, { current, prefer } = {})
       removeLine(pic, b.id);
     } else if (o.from === "own" && stepOps) {
       const i = stepOps.findIndex((op) => op.op === "add" && op.item.id === b.id);
-      if (i >= 0) { stepOps.splice(i, 1); for (let j = stepOps.length - 1; j >= 0; j--) if (stepOps[j].op === "change" && stepOps[j].id === b.id) stepOps.splice(j, 1); }
+      if (i >= 0) { dropLine(pic, stepOps, i); for (let j = stepOps.length - 1; j >= 0; j--) if (stepOps[j].op === "change" && stepOps[j].id === b.id) dropLine(pic, stepOps, j); }
       else stepOps.push({ op: "remove", id: b.id });
     } else if (o.from === "component" && !o.inherited && !stepOps) {
       const u = lineOf(o.instance); u.hide.push(o.path);
@@ -327,7 +327,18 @@ function findLine(pic, id) {
   if (!it) throw new Error(`can't find the line for ${id}`);
   return it;
 }
-function removeLine(pic, id) { const i = pic.items.findIndex((x) => !x.op && x.id === id); if (i >= 0) pic.items.splice(i, 1); }
+function removeLine(pic, id) { const i = pic.items.findIndex((x) => !x.op && x.id === id); if (i >= 0) dropLine(pic, pic.items, i); }
+/** Take a line out of a picture's lines or a step's, keeping the comments above it: they go above the next line. */
+function dropLine(pic, list, i) {
+  const [gone] = list.splice(i, 1);
+  if (!gone?.pre?.some((l) => l.trim())) return gone;
+  const k = list === pic.items ? 0 : pic.steps.findIndex((st) => st.ops === list) + 1;
+  const next = list[i] ?? pic.steps[k];
+  if (next?.ops) next.pre = [...(next.pre ?? [""]), ...gone.pre.filter((l) => l.trim())]; // a step: just above its line
+  else if (next) next.pre = [...gone.pre, ...(next.pre ?? [])];
+  else pic.tail = [...gone.pre, ...(pic.tail || [])];
+  return gone;
+}
 function indexAfter(items, id) { const i = items.findIndex((x) => !x.op && (x.id === id || String(id).startsWith(x.id + "."))); return i < 0 ? items.length : i + 1; }
 /**
  * Elements deleted at slug:step are gone from every later step and every slide that starts from= one of them: drop

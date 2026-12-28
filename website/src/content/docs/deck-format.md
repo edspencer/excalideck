@@ -37,6 +37,9 @@ talk.deck/
 One file per slide keeps diffs and merges small: two people editing two slides never touch the same file. Images
 stay out of the text, so the text stays small enough to read.
 
+A line starting with `#` is a comment. Comments and blank lines are kept when a tool edits a file: they stay above
+the line they were above, and if that line is deleted, above the next one.
+
 ## A slide
 
 ```
@@ -87,6 +90,7 @@ but differ, so you can decide what to merge.
 
 ```
 excalideck 1
+title "A talk"
 size 1600x900
 background #ffffff
 
@@ -103,7 +107,7 @@ overview
 zoom next nomark
 ```
 
-Indentation is the [overview](/library/)'s depth. `flow:2` is the second step of `slides/flow.exd`. The agenda names
+`title` names the deck; without it, the folder's name is used. Indentation is the [overview](/library/)'s depth. `flow:2` is the second step of `slides/flow.exd`. The agenda names
 a `board` picture and its sections. `overview`, `focus <section>` and `zoom <section>` make agenda slides from it
 with a camera, as the builder's [board](/board/) does. Cards turn to colour once their section is covered: a zoom
 covers its section, a focus doesn't; `mark` and `nomark` say otherwise. Reorder the sections here and the agenda
@@ -119,10 +123,11 @@ An editor opens one slide or step as an Excalidraw scene and saves it back. Each
 - a deleted shape: its line goes, or a `-` line if it came from earlier
 - a new shape: a `+` line, with a readable id
 
-A save is refused, with the reason, when it would lose something: deleting a shape that a later step changes, or a
-field that also changed on disk since the slide was opened. After a save the slide must compile to exactly what
-Excalidraw saved, and the rest of the deck must still compile. The other slides the change reaches, such as later
-steps of a build-up, are listed.
+If the files changed since the slide was opened, both changes are kept: a shape added in each place, or different
+fields of the same shape. The same field changed in both places is a clash, and the save says so, to be settled
+either way. Deleting a shape deletes it from the later steps and `from=` slides that changed it too. After a save the
+slide must compile to exactly what Excalidraw saved, and the rest of the deck must still compile. The other slides
+the change reaches, such as later steps of a build-up, are listed.
 
 ## Converted decks
 
