@@ -878,6 +878,14 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
       spawn: p.spawn?.id ?? null, kind: p.kind, how: p.how ?? null, t0: p.t0, dur: p.dur, settled: !!p.settled, backdrop: !!p.backdrop,
       box: (({ x, y, w, h }) => [x, y, w, h])(p.sb || p.sa) })) };
   }
+  // for tests: what this run has covered, and where the current slide's links are on the screen (CSS px)
+  const run = () => ({ here: hereRun, from: asideFrom, marks: Object.fromEntries(cardOrder().map((c) => [c, markOf(c)])) });
+  function links() {
+    const s = scene.slides[idx], v = { x: 0, y: 0, w: s.w, h: s.h }, k = Math.min(canvas.width / v.w, canvas.height / v.h);
+    const seenIds = new Set();
+    return s.items.filter((i) => i.goto && i.op > 0).filter((i) => !seenIds.has(i.goto) && seenIds.add(i.goto)).map((i) => ({ goto: i.goto, to: scene.slides.findIndex((x) => x.id === i.goto),
+      x: ((i.x + i.w / 2 - v.x) * k + (canvas.width - v.w * k) / 2) / dpr, y: ((i.y + i.h / 2 - v.y) * k + (canvas.height - v.h * k) / 2) / dpr }));
+  }
   window.__deck = { go, ready, get idx() { return idx; }, get count() { return scene?.slides.length ?? 0; },
-    get busy() { return !!anim || !!ovAnim; }, over, stats, thumb, timeline };
+    get busy() { return !!anim || !!ovAnim; }, over, stats, thumb, timeline, run, links, get slides() { return scene?.slides.map((x) => ({ id: x.id, section: x.section, last: !!x.last, aside: !!x.aside, skip: x.skip, agenda: x.agenda })); } };
 }
