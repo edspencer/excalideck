@@ -11,12 +11,17 @@ import { createOutput, exitQuietlyOnEpipe, reportUsageError, UsageError } from "
 import { runBusyCommand } from "../src/contract/busy-client.js";
 import { DOCTOR_HELP, DOCTOR_USAGE, parseDoctorArgs, runDoctor } from "./doctor.mjs";
 import { runRecord, runRender } from "./media.mjs";
+import { isDeckDir, readDeckData } from "./deck-source.mjs";
+import { convert } from "../src/deck/convert.js";
+import { readDeck, writeDeck } from "../src/deck/node.js";
+import { toExcalidrawScene } from "../src/deck/compile.js";
+import { setPrecision } from "../src/deck/format.js";
 import { openBrowser, serveDeck } from "./serve.mjs";
 import { addEntry, configFile, listLibrary, readConfig, removeEntry, writeConfig } from "./library.mjs";
 import { DEFAULT_PORT, EXAMPLE_DECK, home, NAME, ROOT, VERSION } from "./paths.mjs";
 
 /** The command names, which win over a deck file of the same name (SPEC §1): that file is given as ./check. */
-const COMMANDS = ["serve", "library", "add", "remove", "decks", "new", "build", "dev", "check", "render", "record", "busy", "doctor", "help"];
+const COMMANDS = ["serve", "library", "add", "remove", "decks", "new", "build", "dev", "check", "render", "record", "convert", "export", "busy", "doctor", "help"];
 
 const USAGE = `Usage: excalideck [serve] [deck.excalidraw] [--port <n>] [-o] [-q]
        excalideck library [folder…] [--port <n>] [-o] [-q]
@@ -25,6 +30,7 @@ const USAGE = `Usage: excalideck [serve] [deck.excalidraw] [--port <n>] [-o] [-q
        excalideck check <deck.excalidraw> [--json] [--verbose]
        excalideck render <deck.excalidraw> [--out <dir>] [--frame <n>] [--scale <n>]
        excalideck record <deck.excalidraw> [--out <file.webm>] [--width <n>] [--hold <ms>]
+       excalideck convert <deck.excalidraw> [--out <folder>] [--precision <n>] · export <folder> [--out <file>]
        excalideck busy [--json]
        excalideck doctor [--json] [--offline]
        excalideck --help | --version
@@ -115,6 +121,24 @@ const RECORD_USAGE = `Usage: excalideck record [deck.excalidraw] [--out <file.we
 `;
 const BUSY_USAGE = `Usage: excalideck busy [--json]
 `;
+const CONVERT_USAGE = `Usage: excalideck convert <deck.excalidraw> [--out <folder>] [--precision <n>]
+`;
+const EXPORT_USAGE = `Usage: excalideck export <folder> [--out <file.excalidraw>]
+`;
+const CONVERT_HELP = `excalideck convert: turn an .excalidraw deck into a deck folder (text files, one per slide).
+
+${CONVERT_USAGE}
+  --out <folder>    where to write it (default: the deck's name with .deck)
+  --precision <n>   decimals kept on numbers (default 2)
+
+It shares only what is the same: build-up steps, slides that return to an earlier one, the agenda board, and
+exact repeats of a look as styles. It lists look-alikes it didn't merge. The .excalidraw file isn't changed.
+`;
+const EXPORT_HELP = `excalideck export: write a deck folder as one .excalidraw file, one frame per slide.
+
+${EXPORT_USAGE}
+  --out <file>      where to write it (default: the folder's name with .excalidraw)
+`;
 
 const BUSY_HELP = `excalideck busy: is the excalideck running here busy?
 
@@ -148,6 +172,8 @@ const FLAGS = {
   check: { json: "bool", verbose: "bool" },
   render: { out: "string", frame: "number", scale: "number" },
   record: { out: "string", width: "number", hold: "number" },
+  convert: { out: "string", precision: "number" },
+  export: { out: "string" },
   busy: { json: "bool" },
   doctor: { json: "bool", offline: "bool" },
   new: {},
@@ -219,6 +245,7 @@ const only = (positionals, what, command) => {
 function resolveDeck(given, { example = false } = {}) {
   if (given !== undefined) {
     const file = resolve(given);
+    if (isDeckDir(file)) return file; // a deck folder
     if (!existsSync(file) || !statSync(file).isFile()) throw new UsageError(`no such file: ${given}`);
     return file;
   }
@@ -280,7 +307,7 @@ function cmdCheck(args) {
   if (parsed === "help") { out.say(CHECK_HELP.trimEnd()); return EXIT.OK; }
   const file = resolveDeck(only(parsed.positionals, "deck", "check"));
   const json = parsed.values.json === true;
-  const report = check(JSON.parse(readFileSync(file, "utf8")));
+  const report = check(readDeckData(file));
   const o = json ? createOutput({ tool: NAME, json: true }) : out;
   if (json) o.result(report);
   else o.say(formatReport(report, { verbose: parsed.values.verbose === true }));
@@ -422,6 +449,38 @@ function cmdRecord(args) {
   }, out);
 }
 
+function cmdConvert(args) {
+  const parsed = parseFlags(args, "convert");
+  if (parsed === "help") { out.say(CONVERT_HELP.trimEnd()); return EXIT.OK; }
+  const given = only(parsed.positionals, "deck", "convert");
+  if (given === undefined) throw new UsageError("name the .excalidraw deck to convert");
+  const file = resolveDeck(given);
+  if (isDeckDir(file)) throw new UsageError(`${given} is already a deck folder`);
+  const dir = resolve(parsed.values.out ?? file.replace(/\.excalidraw$/, "") + ".deck");
+  if (existsSync(dir) && !isDeckDir(dir)) throw new UsageError(`${relative(process.cwd(), dir)} exists and isn't a deck folder`);
+  if (parsed.values.precision != null) setPrecision(parsed.values.precision);
+  const { deck, report } = convert(JSON.parse(readFileSync(file, "utf8")));
+  writeDeck(dir, deck);
+  out.say(`${relative(process.cwd(), dir) || "."}: ${deck.order.length} slides in ${deck.pictures.size} slide files` +
+    `, ${report.steps.length} build-up steps, ${report.froms.length} from=, ${report.agenda.length} agenda slides, ${deck.styles.size} styles`);
+  if (report.nearMatches.length) {
+    out.say(`Look-alikes left for you to merge (same label, different look or size):`);
+    for (const g of report.nearMatches.slice(0, 12)) out.say(`  "${g.text}": ${g.uses} uses, ${g.looks.length} looks, ${g.sizes.length} sizes`);
+  }
+  return EXIT.OK;
+}
+
+function cmdExport(args) {
+  const parsed = parseFlags(args, "export");
+  if (parsed === "help") { out.say(EXPORT_HELP.trimEnd()); return EXIT.OK; }
+  const given = only(parsed.positionals, "folder", "export");
+  if (given === undefined || !isDeckDir(resolve(given))) throw new UsageError("name a deck folder (one with a deck.exd)");
+  const dir = resolve(given), file = resolve(parsed.values.out ?? dir.replace(/\/$/, "").replace(/\.deck$/, "") + ".excalidraw");
+  writeFileSync(file, JSON.stringify(toExcalidrawScene(readDeck(dir)), null, 1));
+  out.say(relative(process.cwd(), file));
+  return EXIT.OK;
+}
+
 function cmdBusy(args) {
   const parsed = parseFlags(args, "busy");
   if (parsed === "help") { out.say(BUSY_HELP.trimEnd()); return EXIT.OK; }
@@ -439,7 +498,7 @@ function cmdDoctor(args) {
 // ── dispatch ──────────────────────────────────────────────────────────────────
 
 const USAGES = { serve: SERVE_USAGE, library: LIBRARY_USAGE, add: ADD_USAGE, remove: REMOVE_USAGE, decks: DECKS_USAGE, new: NEW_USAGE, build: BUILD_USAGE, dev: DEV_USAGE, check: CHECK_USAGE,
-  render: RENDER_USAGE, record: RECORD_USAGE, busy: BUSY_USAGE, doctor: DOCTOR_USAGE };
+  render: RENDER_USAGE, record: RECORD_USAGE, convert: CONVERT_USAGE, export: EXPORT_USAGE, busy: BUSY_USAGE, doctor: DOCTOR_USAGE };
 
 async function main(argv) {
   const first = argv[0];
@@ -459,6 +518,8 @@ async function main(argv) {
     case "check": return cmdCheck(args);
     case "render": return cmdRender(args);
     case "record": return cmdRecord(args);
+    case "convert": return cmdConvert(args);
+    case "export": return cmdExport(args);
     case "busy": return cmdBusy(args);
     case "doctor": return cmdDoctor(args);
     default: return cmdServe(args);

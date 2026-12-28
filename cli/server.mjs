@@ -3,6 +3,7 @@
 // (SPEC §8): /api/health and /api/busy. Loopback only — see AGENTS.md.
 import http from "node:http";
 import { existsSync, readFileSync, statSync } from "node:fs";
+import { isDeckDir, readDeckText } from "./deck-source.mjs";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { listLibrary, readConfig, resolveDeckId } from "./library.mjs";
 
@@ -25,7 +26,8 @@ export const HOST = "127.0.0.1";
  *   folders named on the command line). / is the picker, /api/decks the list and /deck/<id> each deck.
  */
 export function createServer(o) {
-  const deckDir = o.deckFile ? dirname(resolve(o.deckFile)) : undefined;
+  const folder = o.deckFile && isDeckDir(o.deckFile); // a deck folder is compiled to .excalidraw on each request
+  const deckDir = o.deckFile ? (folder ? resolve(o.deckFile) : dirname(resolve(o.deckFile))) : undefined;
   let inflight = 0;
   const server = http.createServer((req, res) => {
     inflight++;
@@ -58,6 +60,10 @@ export function createServer(o) {
     if (p === "/") { res.writeHead(302, { location: `/player/?file=/deck.excalidraw${o.watch ? "&watch" : ""}` }); return res.end(); }
 
     let fsPath;
+    if (p === "/deck.excalidraw" && folder) {
+      try { return send(200, MIME[".excalidraw"], readDeckText(o.deckFile)); }
+      catch (err) { return send(500, "text/plain", `can't read the deck: ${err.message}`); }
+    }
     if (p === "/deck.excalidraw" && o.deckFile) fsPath = resolve(o.deckFile);
     else if (o.outDir && p.startsWith("/out/")) fsPath = join(o.outDir, basename(p));
     else if (deckDir && p.startsWith("/media/")) fsPath = join(deckDir, p.slice("/media/".length)); // images beside the deck
