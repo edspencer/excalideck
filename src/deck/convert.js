@@ -164,7 +164,7 @@ export function convert(data, opts = {}) {
     }
     board.variants.sort((a, b) => (a.state === b.state ? 0 : a.state === "visited" ? -1 : 1) || items.findIndex((x) => x.id === a.id) - items.findIndex((x) => x.id === b.id));
     // second pass: generate them all, in order, and keep each one only if it comes out the same as the original
-    const trial = emptyDeck(); Object.assign(trial, { size: deck.size, board, agenda: { board: board.slug, sections: sections.map(({ id, card, title }) => ({ id, card, title })) } });
+    const trial = emptyDeck(); Object.assign(trial, { size: deck.size, board, agenda: { board: board.slug, style: "drawing", legacy: true, sections: sections.map(({ id, card, title }) => ({ id, card, title })) } });
     const mk = (p) => { const s = S[p.i]; return { depth: s.depth, ref: null, agenda: { kind: p.kind, section: p.sec?.id ?? null }, series: s.series, tags: tagsOf(s.name), mark: p.mark ?? null, title: null }; };
     trial.order = plan.map(mk);
     const out = plan.length ? compileDeck(trial) : [];
