@@ -14,7 +14,7 @@ const AGENDA_SEED_KEY = (kind, section, n) => `@${kind}${section ? "." + section
 // ── components ───────────────────────────────────────────────────────────────
 /** A `use` line as plain elements: ids are `<instance>.<part>`, positions are offset and (with WxH) scaled. */
 export function expandUse(u, deck, over = u.over, hide = u.hide, depth = 0, root = null) {
-  root ??= { id: u.id, comp: u.comp, prefix: "" }; // the `use` line on the slide: a nested part's overrides go there
+  root ??= { id: u.id, comp: u.comp, prefix: "", at: [u.x, u.y] }; // the `use` line on the slide: a nested part's overrides go there
   const comp = deck.components.get(u.comp);
   if (!comp) throw new Error(`no component "${u.comp}" (used by ${u.id})`);
   if (depth > 10) throw new Error(`components nested too deep at ${u.id}`);
@@ -42,7 +42,7 @@ export function expandUse(u, deck, over = u.over, hide = u.hide, depth = 0, root
     if (el.w != null) { el.w *= sx; el.h *= sy; }
     if (sx !== 1 || sy !== 1) for (const k of ["pts", "p0"]) if (el.p[k] != null) el.p[k] = scalePts(el.p[k], sx, sy); // and its lines and arrows
     for (const k of ["from", "to"]) if (el.p[k]) el.p[k] = ren(el.p[k]);
-    el.part = { instance: root.id, comp: root.comp, path: root.prefix + it.id };
+    el.part = { instance: root.id, comp: root.comp, path: root.prefix + it.id, at: root.at }; // at: where the copy is
     if (over[it.id]) applyFields(el, overrideFields(over[it.id]));
     out.push(el);
   }
@@ -97,6 +97,7 @@ function applyOps(list, ops, deck, where) {
         if (list.length === n) throw new Error(`- ${op.id}: no such element`);
       } else if (op.op === "change") {
         const i = list.findIndex((e) => e.id === op.id);
+        if (i < 0 && moveCopy(list, op)) continue;
         if (i < 0) throw new Error(`~ ${op.id}: no such element`);
         const el = list[i];
         applyFields(el, op.f);
@@ -111,6 +112,20 @@ function applyOps(list, ops, deck, where) {
     } catch (e) { e.message = `${where}: ${e.message}`; throw e; }
   }
   return list;
+}
+
+/**
+ * `~ copy x,y` on a later step: the whole copy (every part of that `use`) moves so it sits at x,y, as its `use`
+ * line would say. Only a position: anything else about a copy changes part by part (`~ copy.part …`).
+ */
+function moveCopy(list, op) {
+  const parts = list.filter((e) => e.part?.instance === op.id);
+  if (!parts.length) return false;
+  const { x, y, ...rest } = op.f, other = Object.keys(rest).filter((k) => k !== "p" || Object.keys(rest.p).length);
+  if (x === undefined || other.length) throw new Error(`~ ${op.id}: a whole copy can only move (x,y); change its parts as ${op.id}.<part>`);
+  const [ax, ay] = parts[0].part.at, dx = x - ax, dy = y - ay;
+  for (const e of parts) { e.x += dx; e.y += dy; e.part = { ...e.part, at: [x, y] }; }
+  return true;
 }
 
 /** Parse a slide reference ("slug" or "slug:2") into [slug, step], step 1 being the picture itself. */

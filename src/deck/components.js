@@ -242,6 +242,14 @@ export function detachCopy(deck, ref, id) {
   const lines = els.map((e, k) => (ops ? { op: "add", item: { ...e, ...(k === 0 && after !== undefined ? { after } : k > 0 && after !== undefined ? { after: els[k - 1].id } : {}) } } : e));
   if (pre) lines[0].pre = pre;
   list.splice(i, 1, ...lines);
+  // later steps that move the whole copy (`~ copy x,y`) move each of its parts instead: there's no copy any more
+  for (const ref2 of dependents(d, slug)) {
+    const [s, k] = parseRef(ref2), p2 = d.pictures.get(s), lines = k > 1 ? p2.steps[k - 2].ops : p2.items;
+    for (let j = lines.length - 1; j >= 0; j--) if (lines[j].op === "change" && lines[j].id === id) {
+      const moved = pictureAt(deck, s, k).elements.filter((e) => e.part?.instance === id);
+      lines.splice(j, 1, ...moved.map((e) => ({ op: "change", id: e.id, f: { p: {}, x: e.x, y: e.y } })));
+    }
+  }
   renameShapes(d, slug, map, { lines: false, before: deck });
   for (const ref2 of dependents(d, slug)) { const [s, k] = parseRef(ref2); const p2 = d.pictures.get(s); renameIn(k > 1 ? p2.steps[k - 2].ops : p2.items, map, s !== slug || k > 1 ? true : false); }
   renameIn(pic.items, map, false);
