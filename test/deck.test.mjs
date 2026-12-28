@@ -160,11 +160,12 @@ test("saving a slide writes each change where it belongs, and nothing else", () 
 
 test("a save that would lose an edit stops and says why", () => {
   const deck = parseDeck(SMALL);
-  // deleting an element on step 1 that step 2 changes
+  // deleting an element on step 1 that step 2 changes: it's gone from step 2 too, and that's reported
   const op = openSlide(deck, "flow"), els = op.elements.filter((e) => e.id !== "api" && e.id !== "api.t");
   const r = saveSlide(deck, op, els);
-  assert.equal(r.saved, false);
-  assert.match(r.report.conflicts.join(), /api/);
+  assert.equal(r.saved, true, r.report.conflicts.join());
+  assert.doesNotMatch(printDeck(r.deck)["slides/flow.exd"], /^(rect api|~ api)/m);
+  assert.ok(r.report.alsoChanges.length);
   // the same property changed on disk and in the editor
   const op2 = openSlide(deck, "flow"), mine = structuredClone(op2.elements);
   mine.find((e) => e.id === "web").x = 10;

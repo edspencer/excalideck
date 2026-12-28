@@ -78,7 +78,8 @@ export function changes(a, b, styles) {
   const pointy = isLine(a.kind) || a.kind === "draw";
   const samePoints = pointy && (() => { const pa = abs(a, Ra), pb = abs(b, Rb); return pa.length === pb.length && pa.every((q, i) => Math.abs(q[0] - pb[i][0]) < 0.01 && Math.abs(q[1] - pb[i][1]) < 0.01); })();
   if (!samePoints && (Math.abs(a.x - b.x) > 0.005 || Math.abs(a.y - b.y) > 0.005)) { f.x = b.x; f.y = b.y; }
-  const sa = sizeOf(a, Ra), sb = sizeOf(b, Rb);
+  // a text that sizes itself takes the size of its new words: compare with that, or a kept width would be lost
+  const sa = f.text !== undefined && a.kind === "text" && a.w == null ? sizeOf({ ...a, text: b.text }, Ra) : sizeOf(a, Ra), sb = sizeOf(b, Rb);
   if (sa && sb && (Math.abs(sa[0] - sb[0]) > 0.005 || Math.abs(sa[1] - sb[1]) > 0.005)) { f.w = r2(sb[0]); f.h = r2(sb[1]); }
   for (const k of new Set([...Object.keys(Ra), ...Object.keys(Rb)])) {
     if (k === "section" || k === "only" || k === "seed") continue;
@@ -136,15 +137,19 @@ export function saveSlide(deck, opened, savedElements, { current, prefer } = {})
 
   // three-way: what changed on disk since the slide was opened
   let target = current ?? deck, expected = saved;
+  // the drawing order the slide should end up in, and the order it's in now (in the deck being written to)
+  let order = saved.map((e) => e.id), was = base.map((e) => e.id), now = null;
+  const back = new Set(); // deleted on disk, changed here, and kept: they come back as new elements
   if (current) {
-    const nowList = fromScene(openSlide(current, ref).elements), now = new Map(nowList.map((e) => [e.id, e]));
+    const nowList = fromScene(openSlide(current, ref).elements);
+    now = new Map(nowList.map((e) => [e.id, e]));
     for (const e of saved) {
       const b = baseById.get(e.id), n = now.get(e.id); if (!b) continue;
-      if (!n) { if (!isEmpty(changes(b, e))) report.conflicts.push(`${e.id}: deleted on disk, changed here`); continue; }
+      if (!n) { if (!prefer && !isEmpty(changes(b, e))) report.conflicts.push(`${e.id}: deleted on disk, changed here`); continue; }
       const mine = changes(b, e), theirs = changes(b, n);
       if (prefer) continue; // a clash someone has already decided: see below
       const both = [...Object.keys(mine.p).filter((k) => k in theirs.p && !same(mine.p[k], theirs.p[k])),
-        ...["text", "x", "w"].filter((k) => mine[k] !== undefined && theirs[k] !== undefined && !same(mine[k], theirs[k]))];
+        ...[["text"], ["x", "y"], ["w", "h"]].filter(([k]) => mine[k] !== undefined && theirs[k] !== undefined).filter((ks) => ks.some((k) => !same(mine[k], theirs[k]))).map(([k]) => k)];
       if (both.length) report.conflicts.push(`${e.id}: ${both.join(", ")} changed both on disk and here`);
     }
     for (const b of base) if (!savedIds.has(b.id) && now.has(b.id) && !isEmpty(changes(b, now.get(b.id)))) {
@@ -157,7 +162,7 @@ export function saveSlide(deck, opened, savedElements, { current, prefer } = {})
     // disk's. An element deleted on disk and changed here goes with it ("theirs") or comes back ("mine").
     const gone = (e) => baseById.has(e.id) && !now.has(e.id);
     if (prefer === "theirs") for (let i = saved.length - 1; i >= 0; i--) if (gone(saved[i])) { savedIds.delete(saved[i].id); saved.splice(i, 1); }
-    if (prefer === "mine") for (const e of saved) if (gone(e)) baseById.delete(e.id); // back as a new element
+    if (prefer === "mine") for (const e of saved) if (gone(e) && !isEmpty(changes(baseById.get(e.id), e))) { baseById.delete(e.id); back.add(e.id); } // changed here: back as a new element
     if (prefer === "theirs") for (const e of saved) { const b = baseById.get(e.id), n = now.get(e.id); if (b && n) writeInto(e, changes(b, n), current.styles); }
     expected = clone(saved).filter((e) => !baseById.has(e.id) || now.has(e.id) || !isEmpty(changes(baseById.get(e.id), e)));
     for (const e of expected) {
@@ -172,11 +177,27 @@ export function saveSlide(deck, opened, savedElements, { current, prefer } = {})
       }
       writeInto(e, theirs, current.styles);
     }
-    nowList.forEach((n, k) => {
-      if (baseById.has(n.id)) return;
-      const at = k ? expected.findIndex((e) => e.id === nowList[k - 1].id) + 1 : 0;
-      expected.splice(at, 0, clone(n));
+    for (const n of nowList) if (!baseById.has(n.id)) expected.push(clone(n));
+    // Drawing order. Whoever moved things keeps their order (this edit, if both did); the other side's additions go
+    // in after the nearest thing before them that's still there. Two additions at the same place: theirs, then mine.
+    const T = nowList.map((e) => e.id), M = saved.map((e) => e.id), keep = new Set(expected.map((e) => e.id));
+    const common = (xs) => xs.filter((id) => baseById.has(id) && savedIds.has(id) && now.has(id));
+    const mineMoved = common(M).join() !== common(base.map((e) => e.id)).join();
+    const [first, second] = mineMoved ? [M, T] : [T, M];
+    order = first.filter((id) => keep.has(id));
+    const placed = new Set(order);
+    second.forEach((id, k) => {
+      if (!keep.has(id) || placed.has(id)) return;
+      let j = k - 1; while (j >= 0 && !placed.has(second[j])) j--;
+      const last = !second.slice(k + 1).some((x) => placed.has(x) || (keep.has(x) && baseById.has(x))); // added on top of everything
+      let at = last ? order.length : j < 0 ? 0 : order.indexOf(second[j]) + 1;
+      if (!mineMoved) while (at < order.length && !baseById.has(order[at]) && now.has(order[at]) && !savedIds.has(order[at])) at++; // after their additions there
+      order.splice(at, 0, id); placed.add(id);
     });
+    for (const e of expected) if (!placed.has(e.id)) { order.push(e.id); placed.add(e.id); }
+    const pos = new Map(order.map((id, i) => [id, i]));
+    expected.sort((a, b) => pos.get(a.id) - pos.get(b.id));
+    was = T;
   }
 
   const d = cloneDeck(target), styles = d.styles;
@@ -187,7 +208,7 @@ export function saveSlide(deck, opened, savedElements, { current, prefer } = {})
   // ids for new elements: readable, unique in the picture
   const used = new Set(allIds(d, pic));
   const ren = (id) => report.renamed[id] ?? id;
-  for (const e of saved) if (!baseById.has(e.id) && !origin[e.id]) {
+  for (const e of saved) if (!baseById.has(e.id) && (!origin[e.id] || back.has(e.id))) {
     // an id that's already readable (an element saved once and renamed, or pasted from another slide) is kept
     const nid = READABLE.test(e.id) && !used.has(e.id) ? (used.add(e.id), e.id) : uniq(slug(e.text ?? (e.kind === "text" ? "" : "")) || e.kind, used);
     report.renamed[e.id] = nid;
@@ -196,29 +217,54 @@ export function saveSlide(deck, opened, savedElements, { current, prefer } = {})
     e.id = ren(e.id);
     for (const k of ["from", "to"]) if (e.p[k]) { const [id, rest] = String(e.p[k]).split("@"); if (report.renamed[id]) e.p[k] = report.renamed[id] + (rest ? "@" + rest : ""); }
   }
+  order = order.map(ren);
+  if (!stepOps) {
+    // a `use` line draws all its parts together: anything put between them goes just after them
+    const uses = new Set(pic.items.filter((it) => it.kind === "use").map((it) => it.id));
+    const partOf = (id) => (origin[id]?.from === "component" && !origin[id].inherited ? origin[id].instance : uses.has(id.split(".")[0]) && id.includes(".") ? id.split(".")[0] : null);
+    const together = [], seen = new Set();
+    for (const id of order) {
+      const g = partOf(id);
+      if (!g) together.push(id);
+      else if (!seen.has(g)) { // in the component's own order
+        seen.add(g); const w = new Map(was.map((x, i) => [x, i]));
+        together.push(...order.filter((x) => partOf(x) === g).sort((a, b) => (w.get(a) ?? 1e9) - (w.get(b) ?? 1e9)));
+      }
+    }
+    if (together.join() !== order.join()) {
+      order = together; report.reshaped = true; // the editor shows the slide as it'll be drawn
+      const pos = new Map(order.map((id, i) => [id, i]));
+      expected = (expected === saved ? [...saved] : expected).sort((a, b) => (pos.get(a.id) ?? -1) - (pos.get(b.id) ?? -1));
+    }
+  }
+  const predOf = new Map(order.map((id, i) => [id, i ? order[i - 1] : ""]));
 
   const lineOf = (id) => findLine(pic, id, loc);
   // removals
   for (const b of base) {
     if (savedIds.has(b.id)) continue;
+    if (now && !now.has(b.id)) continue; // deleted on disk too
     const o = origin[b.id] || { from: "own" };
     report.removed.push(b.id);
     if (o.from === "own" && !stepOps) {
-      const later = laterUses(pic, b.id, loc.step);
-      if (later.length) { report.conflicts.push(`${b.id}: deleting it here would drop its changes on ${later.join(", ")}`); continue; }
       removeLine(pic, b.id);
     } else if (o.from === "own" && stepOps) {
       const i = stepOps.findIndex((op) => op.op === "add" && op.item.id === b.id);
-      if (i >= 0) stepOps.splice(i, 1); else stepOps.push({ op: "remove", id: b.id });
+      if (i >= 0) { dropLine(pic, stepOps, i); for (let j = stepOps.length - 1; j >= 0; j--) if (stepOps[j].op === "change" && stepOps[j].id === b.id) dropLine(pic, stepOps, j); }
+      else stepOps.push({ op: "remove", id: b.id });
     } else if (o.from === "component" && !o.inherited && !stepOps) {
       const u = lineOf(o.instance); u.hide.push(o.path);
     } else if (stepOps) stepOps.push({ op: "remove", id: b.id });
     else report.conflicts.push(`${b.id}: can't delete it here`);
   }
+  // deleted from here on: later steps, and slides that start from= here, stop changing it (it's gone)
+  if (report.removed.length && loc.kind === "picture") forgetLater(d, loc, new Set(report.removed), was);
   // changes and additions, in drawing order
-  saved.forEach((e, k) => {
-    const pred = k ? saved[k - 1].id : "";
+  const inOrder = [...saved].sort((a, b) => (predOf.has(a.id) ? order.indexOf(a.id) : -1) - (predOf.has(b.id) ? order.indexOf(b.id) : -1));
+  inOrder.forEach((e) => {
+    const pred = predOf.get(e.id) ?? "";
     const b = baseById.get(e.id);
+    if (b && now && !now.has(e.id)) return; // deleted on disk, and not changed here
     if (!b) {
       report.added.push(e.id);
       const item = clone(e);
@@ -237,13 +283,16 @@ export function saveSlide(deck, opened, savedElements, { current, prefer } = {})
     else mergeChange(stepOps, e.id, f);
   });
   // drawing order: if the kept elements are now in a different order, place the moved ones
-  const kept = saved.filter((e) => baseById.has(e.id)).map((e) => e.id), was = base.filter((e) => savedIds.has(e.id)).map((e) => e.id);
-  if (kept.join() !== was.join()) { report._was = was; reorder(pic, stepOps, saved.map((e) => e.id), report); delete report._was; }
+  const wasSet = new Set(was), orderSet = new Set(order);
+  const kept = order.filter((id) => wasSet.has(id)), wasKept = was.filter((id) => orderSet.has(id));
+  if (kept.join() !== wasKept.join()) { report._was = wasKept; reorder(pic, stepOps, order, report); delete report._was; }
 
   if (report.conflicts.length) return { deck: target, report, saved: false };
   // check: the slide must now compile to exactly what Excalidraw saved
   d._memo = new Map();
-  const after = fromScene(openSlide(d, ref).elements);
+  let after;
+  try { after = fromScene(openSlide(d, ref).elements); }
+  catch (e) { report.conflicts.push(`the slide would break: ${e.message}`); return { deck: target, report, saved: false }; }
   const bad = compareSlide(expected, after.map((e) => ({ ...e, r: resolve(e, d.styles) })), d.styles);
   if (bad.length) { report.conflicts.push(...bad.map((x) => `would not keep ${x}`)); return { deck: target, report, saved: false }; }
   // the rest of the deck must still compile, and every other slide this changes is reported (later steps of a
@@ -262,6 +311,7 @@ export function cloneDeck(deck) {
   d.components = new Map([...deck.components].map(([k, v]) => [k, clone(v)]));
   d.pictures = new Map([...deck.pictures].map(([k, v]) => [k, clone(v)]));
   d.board = deck.board ? clone(deck.board) : null;
+  d.agenda = deck.agenda ? clone(deck.agenda) : null; d.pre = deck.pre ? clone(deck.pre) : deck.pre;
   d.order = clone(deck.order); d.seeds = new Map([...deck.seeds].map(([k, v]) => [k, new Map(v)])); d.images = deck.images; d._memo = new Map();
   return d;
 }
@@ -278,12 +328,44 @@ function findLine(pic, id) {
   if (!it) throw new Error(`can't find the line for ${id}`);
   return it;
 }
-function removeLine(pic, id) { const i = pic.items.findIndex((x) => !x.op && x.id === id); if (i >= 0) pic.items.splice(i, 1); }
+function removeLine(pic, id) { const i = pic.items.findIndex((x) => !x.op && x.id === id); if (i >= 0) dropLine(pic, pic.items, i); }
+/** Take a line out of a picture's lines or a step's, keeping the comments above it: they go above the next line. */
+function dropLine(pic, list, i) {
+  const [gone] = list.splice(i, 1);
+  if (!gone?.pre?.some((l) => l.trim())) return gone;
+  const k = list === pic.items ? 0 : pic.steps.findIndex((st) => st.ops === list) + 1;
+  const next = list[i] ?? pic.steps[k];
+  if (next?.ops) next.pre = [...(next.pre ?? [""]), ...gone.pre.filter((l) => l.trim())]; // a step: just above its line
+  else if (next) next.pre = [...gone.pre, ...(next.pre ?? [])];
+  else pic.tail = [...gone.pre, ...(pic.tail || [])];
+  return gone;
+}
 function indexAfter(items, id) { const i = items.findIndex((x) => !x.op && (x.id === id || String(id).startsWith(x.id + "."))); return i < 0 ? items.length : i + 1; }
-function laterUses(pic, id, step) {
-  const out = [];
-  (pic.steps || []).forEach((st, k) => { if (k + 2 > step && st.ops.some((op) => (op.id === id || op.item?.after === id || op.f?.after === id))) out.push(`step ${k + 2}`); });
-  return out;
+/**
+ * Elements deleted at slug:step are gone from every later step and every slide that starts from= one of them: drop
+ * their `~`/`-` lines there, and whatever was placed just after them (^id) goes after what came before them instead.
+ */
+function forgetLater(d, { slug, step }, gone, order) {
+  const before = (id) => { let i = order.indexOf(id); while (i > 0 && gone.has(order[i - 1])) i--; return i > 0 ? order[i - 1] : ""; };
+  const fix = (ops, here = false) => {
+    for (let i = ops.length - 1; i >= 0; i--) {
+      const op = ops[i];
+      if (!here && (op.op === "change" || op.op === "remove") && gone.has(op.id)) { ops.splice(i, 1); continue; }
+      for (const o of [op.item, op.f]) if (o && o.after !== undefined && gone.has(o.after)) o.after = before(o.after);
+    }
+  };
+  const done = new Set();
+  const walk = (s, from) => {
+    const pic = d.pictures.get(s); if (!pic || done.has(`${s}:${from}`)) return; done.add(`${s}:${from}`);
+    if (from === 1 && pic.from && s !== slug) fix(pic.items);
+    pic.steps.forEach((st, k) => { if (k + 2 > from) fix(st.ops); else if (s === slug && k + 2 === from) fix(st.ops, true); });
+    if (s === slug && from === 1 && pic.from) fix(pic.items, true);
+    for (const [os, other] of d.pictures) if (other.from) {
+      const [fs, fstep] = parseRef(other.from);
+      if (fs === s && fstep >= from) walk(os, 1);
+    }
+  };
+  walk(slug, step);
 }
 function mergeChange(ops, id, f) {
   let op = ops.find((x) => x.op === "change" && x.id === id);
@@ -300,10 +382,20 @@ function reorder(pic, stepOps, order, report) {
     return;
   }
   // only the elements that left their place move: the rest keep their order (a longest increasing run)
-  const added = new Set(stepOps.filter((op) => op.op === "add").map((op) => op.item.id));
-  const kept = order.filter((id) => !added.has(id)), before = report._was;
-  const pos = new Map(before.map((id, i) => [id, i])), stay = new Set(lis(kept.map((id) => pos.get(id))).map((i) => kept[i]));
-  order.forEach((id, k) => { if (!added.has(id) && !stay.has(id)) stepOps.push({ op: "change", id, f: { p: {}, after: k ? order[k - 1] : "" } }); });
+  const before = report._was, pos = new Map(before.map((id, i) => [id, i]));
+  const kept = order.filter((id) => pos.has(id)), stay = new Set(lis(kept.map((id) => pos.get(id))).map((i) => kept[i]));
+  const addAt = (id) => stepOps.findIndex((op) => op.op === "add" && op.item.id === id);
+  order.forEach((id, k) => {
+    if (stay.has(id)) return;
+    const after = k ? order[k - 1] : "", i = addAt(id);
+    if (!pos.has(id)) { if (i >= 0) { const [op] = stepOps.splice(i, 1); op.item.after = after; stepOps.push(op); } return; } // new: placed in turn
+    // added on this step, with nothing moved after it: its own line says where
+    if (i >= 0 && addAt(after) < i && !stepOps.slice(i + 1).some((x) => x.f?.after !== undefined || x.item?.after !== undefined)) { stepOps[i].item.after = after; return; }
+    // moves happen in turn: reuse a line that already changes it only if nothing is placed after that line
+    const j = stepOps.findLastIndex((x) => x.op === "change" && x.id === id);
+    if (j >= 0 && !stepOps.slice(j + 1).some((x) => x.op === "add" || x.f?.after !== undefined)) stepOps[j].f.after = after;
+    else stepOps.push({ op: "change", id, f: { p: {}, after } });
+  });
   report.reordered = true;
 }
 

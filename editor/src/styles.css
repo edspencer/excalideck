@@ -341,3 +341,5 @@ body:has(.splitter.active) iframe, body:has(.splitter.active) .excalidraw { poin
 
 /* Excalidraw's own undo and redo are the editor's (in the header); its help and library buttons aren't needed */
 .excalidraw .undo-redo-buttons, .excalidraw .help-icon, .excalidraw .default-sidebar-trigger { display: none !important; }
+.pane.anim .field { grid-template-columns: 52px 1fr; } .pane.anim .seg button { padding: 4px 6px; font-size: 12px; }
+.pane.anim .num input { width: 40px; }
