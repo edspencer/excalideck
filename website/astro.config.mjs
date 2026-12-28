@@ -52,7 +52,9 @@ export default defineConfig({
 						{ label: 'Make decks in Excalidraw', slug: 'by-hand' },
 						{ label: 'Write decks as code', slug: 'decks-as-code' },
 						{ label: 'Open with a topic board', slug: 'board' },
+						{ label: 'Edit in the slide editor', slug: 'editor' },
 						{ label: 'The deck format', slug: 'deck-format' },
+						{ label: 'Edit a deck by hand', slug: 'hand-editing' },
 					],
 				},
 				{

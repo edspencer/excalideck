@@ -1,0 +1,94 @@
+---
+title: Edit a deck in the slide editor
+description: Open a deck folder in the browser and edit it one slide at a time in Excalidraw, with the slide list, build-up steps, the agenda, components and Present, saving into the deck's text files as you go.
+---
+
+:::caution[Experimental]
+The slide editor and the [deck format](/deck-format/) it edits are new and may still change.
+:::
+
+The slide editor is Excalidraw with a deck around it. The slides are listed on the left, one slide is open on the
+canvas, and the inspector is on the right. Every change is saved into the deck's [text files](/deck-format/) as you
+make it, so there's no Save button and nothing to export. A change that someone else makes to the files, whether an
+agent, `git pull` or a second editor, shows up in place.
+
+```sh
+excalideck edit talk.deck            # a deck folder
+excalideck edit talk.excalidraw      # an .excalidraw deck: offers to convert it to talk.deck/ first
+```
+
+It opens on `http://127.0.0.1:5190/`. Given an `.excalidraw` file, the editor offers to convert it into a deck folder
+beside it. Every number and every shape's wobble is kept, so the deck looks and moves the same, and the
+`.excalidraw` file itself is never changed. The [library](/library/) opens a deck in the editor too: pick it, then
+press **Edit**.
+
+## The slide list
+
+The list shows the agenda, then each section and its slides, as the deck will play. A number beside a slide
+counts its build-up steps. Four views at the bottom show the same list: Outline, Filmstrip, Rows and strips, and
+Section map.
+
+Click a slide to open it. The keyboard stays in the list, so <kbd>↑</kbd> and <kbd>↓</kbd> move through it,
+<kbd>Enter</kbd> renames, <kbd>Delete</kbd> deletes, and <kbd>Tab</kbd> and <kbd>Shift</kbd>+<kbd>Tab</kbd> indent.
+Excalidraw's tool keys (<kbd>R</kbd> for a rectangle, <kbd>T</kbd> for text and so on) go straight to the canvas.
+Drag slides to reorder them. Right-click one, or press <kbd>Shift</kbd>+<kbd>F10</kbd>, for the rest: a new slide
+(<kbd>Shift</kbd>+<kbd>Cmd</kbd>+<kbd>N</kbd>), duplicate (<kbd>Cmd</kbd>+<kbd>D</kbd>), and a new section above it.
+
+## Drawing on a slide
+
+The canvas is Excalidraw, with its tools, shortcuts and styles. The white page is the slide; anything you leave
+outside it is cut off. Pasting shapes from another slide keeps their names, so they morph between the two slides.
+
+**Build-up steps.** **Add build step** under the canvas adds a step after the one you're on. Each step is the step
+before plus what you change on it. When you change something that's also on the next steps, the bar under the canvas
+asks whether to change it on this step only or on all of them.
+
+**The inspector.** **Style** holds Excalidraw's own colour, stroke and text settings for what you've selected.
+**Animate** sets how the slide arrives (morph, fade, zoom, its speed) and in what order its shapes come in.
+**Components** is described [below](#components). The button at the top right hides the inspector. On a narrow
+window it floats over the canvas, and Excalidraw moves its style settings behind a palette button under the canvas.
+
+**Undo.** <kbd>Cmd</kbd>+<kbd>Z</kbd>, or the arrows at the top, undo your changes to the deck one at a time: a shape
+moved, a slide deleted, a component made. Undo lasts until you reload the page, and it never undoes someone else's
+change to the files.
+
+## The agenda
+
+Click **Agenda** at the top of the list. The page shows the agenda as it will look and lets you pick its style:
+Camera board, One by one, Spotlight, Route, Cards, or a board you drew yourself. Under the style you can set
+**Walk through the agenda** (each item gets its own press before the first section) and when to **return** to the
+agenda between sections. **Play** runs it on the page.
+
+Click a card for its own settings: its title, whether it gets its own press, its **picture** (one of its slides, an
+image, none, or **Upload…** for a new image, which goes into the deck's `images/`), whether to come back to the agenda
+after it, and whether to skip the section when presenting. **Section** adds one, and a section can be taken off the
+agenda without deleting its slides.
+
+## Components
+
+A component is a group of shapes that you can place on many slides. Change the component and every copy follows.
+
+- **Make component from selection** (in the Components tab) turns the selected shapes into one. They stay where they
+  were and look exactly the same.
+- **Place**, or drag a component onto the slide, adds a copy. A copy selects as one thing. Double-click into it to
+  change one part: the change belongs to that copy only, and the tab lists it with a **Reset**.
+- **Edit** opens the component itself and says how many copies on how many slides change with it.
+- **Detach** turns a copy back into plain shapes. **Delete** asks whether its copies stay as plain shapes or go too.
+- **Find repeats…** suggests components from what's already in the deck: shapes with the same label, even at
+  different sizes, and shapes with others drawn inside them, ranked by how much they'd save. It shows each copy, picks
+  out the shape, and lets you untick some and name it. Nothing changes until you press Make, which checks that every
+  slide still looks exactly as it did.
+
+Components can contain components. Moving a whole copy on a later step writes one line for the copy, not one per
+part.
+
+## Present
+
+**Present** at the top right plays the deck from the slide you're on, in the same player as `excalideck serve`, with
+the same keys (<kbd>Cmd</kbd>+<kbd>Enter</kbd> does the same). <kbd>A</kbd> shows the agenda from any slide.
+
+## Editing with an agent alongside
+
+The editor and an agent can work on the same deck at once. The editor saves only what you changed, and only after
+checking that the file hasn't moved on. If it has, both changes are kept where they don't clash, and the editor says
+so when they do. [Editing a deck by hand](/hand-editing/) is the short guide to give an agent.

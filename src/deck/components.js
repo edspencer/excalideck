@@ -242,6 +242,14 @@ export function detachCopy(deck, ref, id) {
   const lines = els.map((e, k) => (ops ? { op: "add", item: { ...e, ...(k === 0 && after !== undefined ? { after } : k > 0 && after !== undefined ? { after: els[k - 1].id } : {}) } } : e));
   if (pre) lines[0].pre = pre;
   list.splice(i, 1, ...lines);
+  // later steps that move the whole copy (`~ copy x,y`) move each of its parts instead: there's no copy any more
+  for (const ref2 of dependents(d, slug)) {
+    const [s, k] = parseRef(ref2), p2 = d.pictures.get(s), lines = k > 1 ? p2.steps[k - 2].ops : p2.items;
+    for (let j = lines.length - 1; j >= 0; j--) if (lines[j].op === "change" && lines[j].id === id) {
+      const moved = pictureAt(deck, s, k).elements.filter((e) => e.part?.instance === id);
+      lines.splice(j, 1, ...moved.map((e) => ({ op: "change", id: e.id, f: { p: {}, x: e.x, y: e.y } })));
+    }
+  }
   renameShapes(d, slug, map, { lines: false, before: deck });
   for (const ref2 of dependents(d, slug)) { const [s, k] = parseRef(ref2); const p2 = d.pictures.get(s); renameIn(k > 1 ? p2.steps[k - 2].ops : p2.items, map, s !== slug || k > 1 ? true : false); }
   renameIn(pic.items, map, false);
@@ -445,72 +453,128 @@ export function renameCanvas(elements, ids) {
 
 // ── find repeats ─────────────────────────────────────────────────────────────
 const LOOK_KEYS = ["stroke", "fill", "fillStyle", "sw", "line", "rough", "op", "round", "fs", "font", "align", "valign", "color"];
+const SHAPES = new Set(["rect", "oval", "diamond"]);
+const INSIDE = new Set(["rect", "oval", "diamond", "text"]);
+const KIND_NAME = { rect: "box", oval: "circle", diamond: "diamond", text: "text" };
+const normText = (t) => String(t ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+const r1 = (v) => Math.round(v * 2) / 2;
 /**
- * Look-alike shapes across the deck that could be one component: the same kind and size (to 2px), drawn on 3 or more
- * slides. Only a slide's own lines on their first step. Returns [{ key, kind, w, h, label, uses: [{ ref, slug, id,
- * text, differs: { key: value } }], common: { key: value } }], biggest first. Nothing changes.
+ * Things drawn alike across the deck that could be one component, most useful first. Nothing changes. Three kinds:
+ *   - the same labelled shape (a box saying "Database"), at any size: each copy keeps its own size
+ *   - shapes of one kind and size whose words differ: the words become each copy's own
+ *   - a shape with the same things drawn inside it (a card with a title and a note): one component of several parts
+ * Bare text isn't suggested, nor shapes carrying details a copy can't say. Only a slide's own lines on its first step.
+ * Returns [{ key, kind: "label" | "size" | "group", name, label, w, h, parts: [name], score, uses: [{ ref, slug, id,
+ * ids, text, differs: { key: value }, box: [x, y, w, h], size: [w, h] }] }].
  */
 export function findRepeats(deck, { min = 3 } = {}) {
-  const groups = new Map();
+  const cands = new Map(), add = (key, kind, slug, members) => (cands.get(key) || cands.set(key, { kind, list: [] }).get(key)).list.push({ slug, members });
   for (const [slug, pic] of deck.pictures) {
     if (pic.from) continue;
-    for (const it of pic.items) {
-      if (it.op || it.kind === "use" || it.kind === "raw" || it.kind === "image" || it.kind === "line" || it.kind === "arrow" || it.kind === "draw" || it.w == null) continue;
-      const R = resolve(it, deck.styles);
-      const key = `${it.kind}|${Math.round(it.w / 2)}|${Math.round(it.h / 2)}|${it.text != null ? "label" : ""}`;
-      (groups.get(key) || groups.set(key, []).get(key)).push({ slug, ref: slug, id: it.id, it, R });
-    }
-  }
-  const out = [];
-  for (const [key, list] of groups) {
-    if (new Set(list.map((x) => x.slug)).size < Math.min(min, 2) || list.length < min) continue;
-    const common = {};
-    for (const k of LOOK_KEYS) { const c = new Map(); for (const x of list) { const v = JSON.stringify(x.R[k] ?? null); c.set(v, (c.get(v) || 0) + 1); } common[k] = JSON.parse([...c].sort((a, b) => b[1] - a[1])[0][0]); }
-    const textCount = new Map(); for (const x of list) textCount.set(x.it.text ?? null, (textCount.get(x.it.text ?? null) || 0) + 1);
-    const label = [...textCount].sort((a, b) => b[1] - a[1])[0][0];
-    const uses = list.map((x) => {
-      const differs = {};
-      for (const k of LOOK_KEYS) if (!same(x.R[k] ?? null, common[k])) differs[k] = x.R[k] ?? null;
-      if ((x.it.text ?? null) !== label) differs.text = x.it.text;
-      return { ref: x.ref, slug: x.slug, id: x.id, text: x.it.text ?? null, differs };
+    const items = pic.items.filter((it) => !it.op && it.kind !== "use" && !it.extras && !it.lextras);
+    const boxes = new Map(items.map((it) => { try { return [it, bbox(deck, [it])]; } catch { return [it, null]; } }));
+    items.forEach((it, i) => {
+      if (!SHAPES.has(it.kind) || it.w == null) return;
+      if (it.text != null && normText(it.text)) add(`label|${it.kind}|${normText(it.text)}`, "label", slug, [it]);
+      add(`size|${it.kind}|${Math.round(it.w / 2)}|${Math.round(it.h / 2)}|${it.text != null}`, "size", slug, [it]);
+      // what's drawn inside it, on top of it
+      const B = boxes.get(it); if (!B) return;
+      const inner = items.slice(i + 1).filter((m) => INSIDE.has(m.kind) && boxes.get(m) && (() => { const b = boxes.get(m); return b[0] >= B[0] - 1 && b[1] >= B[1] - 1 && b[0] + b[2] <= B[0] + B[2] + 1 && b[1] + b[3] <= B[1] + B[3] + 1; })());
+      if (!inner.length || inner.length > 8) return;
+      const sig = inner.map((m) => [m.kind, r1(m.x - it.x), r1(m.y - it.y), m.w != null ? r1(m.w) : "", m.h != null ? r1(m.h) : ""].join(",")).join(";");
+      add(`group|${it.kind}|${r1(it.w)}|${r1(it.h)}|${sig}`, "group", slug, [it, ...inner]);
     });
-    const [kind, , , ] = key.split("|"), first = list[0].it;
-    out.push({ key, kind, w: first.w, h: first.h, label, common, uses });
   }
-  return out.sort((a, b) => b.uses.length - a.uses.length);
+  const out = [], seen = new Map();
+  for (const [key, { kind, list }] of cands) {
+    if (list.length < min || new Set(list.map((x) => x.slug)).size < Math.min(min, 2)) continue;
+    if (kind === "size" && list.every((x) => normText(x.members[0].text) === normText(list[0].members[0].text))) continue; // that's a "label" group
+    const first = list[0].members, parts = partNames(first);
+    const R = list.map((x) => x.members.map((m) => resolve(m, deck.styles)));
+    const common = parts.map((_, j) => Object.fromEntries(LOOK_KEYS.map((k) => [k, majority(R.map((r) => r[j][k] ?? null))])));
+    const texts = parts.map((_, j) => majority(list.map((x) => x.members[j].text ?? null)));
+    const sizes = majority(list.map((x) => `${x.members[0].w}x${x.members[0].h}`)).split("x").map(Number);
+    const uses = list.map((x, u) => {
+      const differs = {}, pre = parts.length > 1 ? (j) => `${parts[j]}.` : () => "";
+      x.members.forEach((m, j) => {
+        for (const k of LOOK_KEYS) if (!same(R[u][j][k] ?? null, common[j][k])) differs[pre(j) + k] = R[u][j][k] ?? null;
+        if ((m.text ?? null) !== texts[j]) differs[pre(j) + "text"] = m.text ?? null;
+      });
+      const c = x.members[0];
+      if (Math.abs(c.w - sizes[0]) > 0.004 || Math.abs(c.h - sizes[1]) > 0.004) differs.size = `${c.w}x${c.h}`;
+      return { ref: x.slug, slug: x.slug, id: c.id, ids: x.members.map((m) => m.id), text: c.text ?? null, differs, box: bbox(deck, x.members), size: [c.w, c.h] };
+    });
+    // the same shapes found twice (a labelled box of one size is both "label" and "size"): keep the better
+    const who = uses.map((u) => `${u.slug}/${u.ids.join("+")}`).sort().join("|");
+    const label = texts[0] != null && normText(texts[0]) ? texts[0] : null;
+    const plain = uses.filter((u) => Object.keys(u.differs).every((k) => k === "size" || k === "text" || k.endsWith(".text"))).length / uses.length;
+    const score = (uses.length - 1) * (parts.length + (label != null && kind !== "size" ? 1 : 0)) * (0.5 + plain) * (kind === "size" && first[0].text == null ? 0.5 : 1);
+    const g = { key, kind, name: null, label, w: sizes[0], h: sizes[1], parts, score, common: common[0], uses };
+    if (seen.has(who) && seen.get(who).score >= score) continue;
+    if (seen.has(who)) out.splice(out.indexOf(seen.get(who)), 1);
+    seen.set(who, g); out.push(g);
+  }
+  out.sort((a, b) => b.score - a.score || b.uses.length - a.uses.length);
+  const taken = new Set(deck.components.keys());
+  for (const g of out) { const base = (g.kind !== "size" && g.label != null && componentName(g.label)) || (g.kind === "group" ? "card" : KIND_NAME[g.key.split("|")[1]]); g.name = uniqName(base, taken); }
+  return out;
+}
+const uniqName = (base, taken) => { let n = base, k = 2; while (taken.has(n)) n = `${base}-${k++}`; return n; };
+const majority = (vals) => { const c = new Map(); for (const v of vals) { const k = JSON.stringify(v); c.set(k, (c.get(k) || 0) + 1); } return JSON.parse([...c].sort((a, b) => b[1] - a[1])[0][0]); };
+/** Part names for a group's members: the shape is "body", the rest by kind ("text", "text-2", "box"). */
+function partNames(members) {
+  const used = new Set(["body"]);
+  return members.map((m, j) => (j === 0 ? "body" : uniq(KIND_NAME[m.kind] ?? m.kind, used)));
 }
 /**
  * Make one component of a group found by findRepeats, and turn the chosen uses (ids `slug/id`) into copies of it.
- * Each keeps its place, its id (as the copy's: the shape becomes `<id>.body`), its words, and whatever else differs
- * (as overrides). Nothing looks different. Returns { deck, name, made: n }.
+ * Each copy is named after its shape (the shape becomes `<id>.body`, what's inside it `<id>.text`…), keeps its place
+ * and size, and says what differs (its words, a colour) on its `use` line. Nothing looks different (it's checked).
+ * Returns { deck, name, made: n }.
  */
 export function applyRepeats(deck, group, chosen, name) {
   name = componentName(name);
   if (deck.components.has(name)) throw new Error(`there's already a component called “${name}”`);
   const pick = group.uses.filter((u) => chosen.includes(`${u.slug}/${u.id}`));
   if (!pick.length) throw new Error("tick at least one");
+  const parts = group.parts ?? ["body"];
   const d = cloneDeck(deck);
-  const src = d.pictures.get(pick[0].slug).items.find((x) => !x.op && x.id === pick[0].id);
-  const body = clone(src); delete body.pre; delete body.after; body.id = "body"; body.x = 0; body.y = 0;
-  if (group.label != null) body.text = group.label;
-  // the body takes the common look: its own line says what differs from its style
-  for (const k of LOOK_KEYS) { const R = resolve(body, d.styles); if (!same(R[k] ?? null, group.common[k])) body.p[k] = group.common[k]; }
-  for (const k of ["from", "to", "key"]) delete body.p[k]; // a key pairs one shape for a morph: each copy keeps its own
-  d.components.set(name, { name, w: body.w, h: body.h, items: [body], pre: [""] });
+  const lineOf = (slug, id) => d.pictures.get(slug).items.find((x) => !x.op && x.id === id);
+  // the component: the most common size, look and words of each part, placed from the shape's top left
+  const [W, H] = [group.w, group.h];
+  const all = pick.map((u) => (u.ids ?? [u.id]).map((id) => lineOf(u.slug, id)));
+  const items = parts.map((pn, j) => {
+    const src = all[0][j], it = clone(src);
+    delete it.pre; delete it.after; it.id = pn;
+    it.x = j === 0 ? 0 : r2(src.x - all[0][0].x); it.y = j === 0 ? 0 : r2(src.y - all[0][0].y);
+    if (j === 0) { it.w = W; it.h = H; }
+    const t = majority(all.map((m) => m[j].text ?? null)); if (t != null) it.text = t; else delete it.text;
+    for (const k of LOOK_KEYS) { const want = majority(all.map((m) => resolve(m[j], d.styles)[k] ?? null)); if (!same(resolve(it, d.styles)[k] ?? null, want)) it.p[k] = want; }
+    for (const k of ["from", "to", "key"]) delete it.p[k]; // a key pairs one shape for a morph: each copy keeps its own
+    return it;
+  });
+  d.components.set(name, { name, w: W, h: H, items, pre: [""] });
   for (const u of pick) {
-    const pic = d.pictures.get(u.slug), i = pic.items.findIndex((x) => !x.op && x.id === u.id), line = pic.items[i];
-    const use = { kind: "use", comp: name, id: u.id, x: line.x, y: line.y, over: {}, hide: [], ...(line.pre ? { pre: line.pre } : {}), ...(line.after !== undefined ? { after: line.after } : {}) };
-    const R = resolve(line, d.styles), toks = [];
-    if ((line.text ?? null) !== (body.text ?? null)) toks.push(`text=${JSON.stringify(line.text ?? "")}`);
-    if (Math.abs(line.w - body.w) > 0.004 || Math.abs(line.h - body.h) > 0.004) toks.push(`w=${line.w}`, `h=${line.h}`);
-    const RB = resolve(body, d.styles);
-    for (const k of [...LOOK_KEYS, "angle", "link", "locked", "g", "seed", "key", "order", "delay"]) if (!same(R[k] ?? null, RB[k] ?? null)) toks.push(`${k}=${R[k] == null ? "none" : typeof R[k] === "string" && /[\s"]/.test(R[k]) ? JSON.stringify(R[k]) : R[k]}`);
-    if (line.extras && JSON.stringify(line.extras) !== JSON.stringify(body.extras ?? null)) throw new Error(`“${u.id}” on ${u.slug} carries details a copy can't say: untick it`);
-    if (toks.length) use.over.body = toks;
-    pic.items.splice(i, 1, use);
-    renameShapes(d, u.slug, new Map([[u.id, `${u.id}.body`]]), { lines: false, before: deck });
-    renameIn(pic.items.filter((x) => x !== use), new Map([[u.id, `${u.id}.body`]]), false);
-    for (const ref2 of dependents(d, u.slug)) { const [s, k] = parseRef(ref2); if (k === 1 && s === u.slug) continue; renameIn(k > 1 ? d.pictures.get(s).steps[k - 2].ops : d.pictures.get(s).items, new Map([[u.id, `${u.id}.body`]]), true); }
+    const pic = d.pictures.get(u.slug), ids = u.ids ?? [u.id], members = ids.map((id) => lineOf(u.slug, id)), c = members[0];
+    const sx = c.w / W, sy = c.h / H;
+    const use = { kind: "use", comp: name, id: u.id, x: c.x, y: c.y, over: {}, hide: [], ...(c.pre ? { pre: c.pre } : {}) };
+    if (Math.abs(sx - 1) > 1e-9 || Math.abs(sy - 1) > 1e-9) { use.w = c.w; use.h = c.h; }
+    members.forEach((m, j) => {
+      const R = resolve(m, d.styles), body = items[j], RB = resolve(body, d.styles), toks = [];
+      if ((m.text ?? null) !== (body.text ?? null)) toks.push(`text=${JSON.stringify(m.text ?? "")}`);
+      if (j > 0 && m.w != null && (Math.abs(m.w - body.w * sx) > 0.004 || Math.abs(m.h - body.h * sy) > 0.004)) toks.push(`w=${m.w}`, `h=${m.h}`);
+      for (const k of [...LOOK_KEYS, "angle", "link", "locked", "g", "seed", "key", "order", "delay"]) if (!same(R[k] ?? null, RB[k] ?? null)) toks.push(`${k}=${R[k] == null ? "none" : typeof R[k] === "string" && /[\s"]/.test(R[k]) ? JSON.stringify(R[k]) : R[k]}`);
+      if (toks.length) use.over[parts[j]] = toks;
+    });
+    // the copy draws where the last of its shapes did
+    const idx = members.map((m) => pic.items.indexOf(m)), last = Math.max(...idx);
+    if (c.after !== undefined && idx.length === 1) use.after = c.after;
+    for (const i of [...idx].sort((a, b) => b - a)) pic.items.splice(i, 1);
+    pic.items.splice(last - idx.length + 1, 0, use);
+    const map = new Map(ids.map((id, j) => [id, `${u.id}.${parts[j]}`]));
+    renameShapes(d, u.slug, map, { lines: false, before: deck });
+    renameIn(pic.items.filter((x) => x !== use), map, false);
+    for (const ref2 of dependents(d, u.slug)) { const [s, k] = parseRef(ref2); if (k === 1 && s === u.slug) continue; renameIn(k > 1 ? d.pictures.get(s).steps[k - 2].ops : d.pictures.get(s).items, map, true); }
   }
   assertSameLook(deck, d, "making these into copies");
   return { deck: d, name, made: pick.length };

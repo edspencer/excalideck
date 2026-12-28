@@ -2,19 +2,21 @@
 // and by `prepack`, so the published package carries it and needs no install step or runtime dependency.
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
-import { cpSync, existsSync, readdirSync, rmSync } from "node:fs";
+import { cpSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 // Excalidraw's fonts, but not Xiaolai (its Chinese, Japanese and Korean fallback: 12 MB). The player never drew it,
-// and CJK text falls back to a system font while editing.
+// and CJK text falls back to a system font while editing. Nor Liberation Sans, which Excalidraw uses only in server-side
+// exports, and ships in a version with unclear licence terms. The rest are listed in licences/fonts.txt.
+const SKIP_FONTS = new Set(["Xiaolai", "Liberation"]);
 const fonts = () => ({
   name: "excalidraw-fonts",
   closeBundle() {
     const from = join(here, "../node_modules/@excalidraw/excalidraw/dist/prod/fonts"), to = join(here, "dist/fonts");
     rmSync(to, { recursive: true, force: true });
-    for (const f of readdirSync(from)) if (f !== "Xiaolai") cpSync(join(from, f), join(to, f), { recursive: true });
+    for (const f of readdirSync(from)) if (!SKIP_FONTS.has(f)) cpSync(join(from, f), join(to, f), { recursive: true });
   },
 });
 
@@ -28,10 +30,32 @@ const englishOnly = () => ({
   load(id) { if (id === "\0no-locale") return "export default {};"; },
 });
 
+// The licences of every package that ends up in the bundle, as dist/THIRD_PARTY.txt: they ask to travel with the code.
+// Some packages leave the text out of what they publish; theirs is copied from their repository into licences/. A new
+// package with no text stops the build, so it can't ship without one.
+const licence = (name) => readFileSync(join(here, "licences", name), "utf8").trim();
+const REPO_LICENCE = [[/^@radix-ui\//, "radix-ui.txt"], [/^@excalidraw\/excalidraw$/, "excalidraw.txt"]];
+const licences = () => ({
+  name: "third-party-licences",
+  generateBundle(_, bundle) {
+    const dirs = new Set();
+    for (const c of Object.values(bundle)) for (const id of Object.keys(c.modules ?? {})) {
+      const m = /^\0?(.*\/node_modules\/(?:@[^/]+\/)?[^/?]+)\//.exec(id); if (m) dirs.add(m[1]);
+    }
+    const parts = [...dirs].sort().map((d) => {
+      const pkg = JSON.parse(readFileSync(join(d, "package.json"), "utf8")), f = readdirSync(d).find((x) => /^(licen[sc]e|copying)/i.test(x));
+      const own = REPO_LICENCE.find(([re]) => re.test(pkg.name))?.[1];
+      if (!f && !own) this.error(`${pkg.name} has no licence file: add its text to editor/licences/ and name it in REPO_LICENCE`);
+      return `${pkg.name} ${pkg.version} (${typeof pkg.license === "string" ? pkg.license : pkg.license?.type ?? "see below"})\n\n${f ? readFileSync(join(d, f), "utf8").trim() : licence(own)}`;
+    });
+    this.emitFile({ type: "asset", fileName: "THIRD_PARTY.txt", source: `The slide editor's bundle includes these packages and fonts.\n\n${[...parts, licence("fonts.txt")].join(`\n\n${"-".repeat(80)}\n\n`)}\n` });
+  },
+});
+
 export default defineConfig({
   root: here,
   base: "/editor/",
-  plugins: [englishOnly(), react(), fonts()],
+  plugins: [englishOnly(), react(), fonts(), licences()],
   resolve: { alias: { "@excalidraw/mermaid-to-excalidraw": join(here, "src/no-mermaid.js") } },
   define: { "process.env.IS_PREACT": JSON.stringify("false") },
   build: { outDir: "dist", emptyOutDir: true, chunkSizeWarningLimit: 4000, sourcemap: false },

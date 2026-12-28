@@ -93,7 +93,8 @@ export function loadScene(data, opts = {}) {
     // section: the one it's in (last: its last slide). aside: only A or a link reach it. skip: arrows pass it (unless
     // you're already in that section). agenda: the frame A goes to from here.
     const flow = { ...(typeof cd.section === "string" ? { section: cd.section } : {}), ...(cd.last === true ? { last: true } : {}), ...(cd.aside === true ? { aside: true } : {}),
-      ...(typeof cd.skip === "string" ? { skip: cd.skip } : {}), ...(typeof cd.agenda === "string" ? { agenda: cd.agenda } : {}) };
+      ...(typeof cd.skip === "string" ? { skip: cd.skip } : {}), ...(typeof cd.agenda === "string" ? { agenda: cd.agenda } : {}),
+      ...(cd.zoomed === true ? { zoomed: true } : {}) };
     return { ...fr, ...flow, id: fr.el.id, x: fx, y: fy, w: fr.el.width, h: fr.el.height, view: cd.view || null,
       depth: okDepth ? cd.depth : 0, series: okSeries ? cd.series : null, ...(Object.keys(bad).length ? { badMeta: bad } : {}), items };
   });

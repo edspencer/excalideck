@@ -25,7 +25,7 @@ const NEVER = CaptureUpdateAction.NEVER;
 const SURROUND = "#e8eaef";
 const UI = { canvasActions: { loadScene: false, saveToActiveFile: false, export: false, saveAsImage: false, clearCanvas: false, changeViewBackgroundColor: false, toggleTheme: false }, tools: { image: true } };
 const INITIAL = { elements: [], appState: { viewBackgroundColor: SURROUND, currentItemFontFamily: 5 } };
-const NAV = { def: 292, min: 200, max: 480 }, INSP = { def: 316, min: 264, max: 460 };
+const NAV = { def: 292, min: 200, max: 480 }, INSP = { def: 316, min: 264, max: 460 }, FLOAT_BELOW = 520;
 const versum = (els) => els.reduce((s, e) => s + e.version, els.length * 1e6);
 const busyCanvas = (as) => !!(as.editingTextElement || as.newElement || as.multiElement || as.resizingElement || as.selectionElement || as.isResizing || as.isRotating);
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
@@ -42,6 +42,9 @@ export default function App() {
   const [navW, setNavW] = useWidth("excalideck.editor.nav", NAV.def, NAV.min, NAV.max);
   const [inspW, setInspW] = useWidth("excalideck.editor.inspector", INSP.def, INSP.min, INSP.max);
   const winW = useWindowWidth();
+  // Excalidraw's phone layout (on narrow windows) has no style panel to dock: its own style button is on the canvas
+  const [phone, setPhone] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setPhone(!!document.querySelector(".excalidraw--mobile")), 50); return () => clearTimeout(t); }, [winW]);
   const [inspector, setInspector] = useState(() => localStorage.getItem("excalideck.editor.inspectorShown") !== "0");
   const [status, setStatus] = useState({ kind: "saved" });
   const [clash, setClashRaw] = useState(null);
@@ -595,6 +598,17 @@ export default function App() {
     if (r) { say(`Made “${r.name}”: ${r.made} shapes are copies of it now, looking the same.`, ["Undo", () => undoRedo("undo")]); setTab("comps"); }
   }
 
+  /** Put a picture in the deck's images/ (named after `base`, never over another), and load it. Returns its name. */
+  async function uploadImage(file, base) {
+    const ext = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp" }[file.type];
+    if (!ext) { say("Pick a PNG, JPEG, GIF or WebP picture", null, "bad"); return null; }
+    const stem = String(base).toLowerCase().normalize("NFKD").replace(/[^a-z0-9_-]+/g, "-").replace(/^[-_]+|-+$/g, "").slice(0, 60) || "card";
+    let name = `${stem}.${ext}`, k = 2; while (session.deck.images.has(name)) name = `${stem}-${k++}.${ext}`;
+    const r = await fetch(`/api/images/${encodeURIComponent(name)}`, { method: "PUT", headers: { "x-excalideck": "1", "content-type": file.type }, body: file });
+    if (!r.ok) { say(`Couldn't add the picture: ${(await r.json().catch(() => ({}))).error ?? r.status}`, null, "bad"); return null; }
+    await session.sync(); bump();
+    return name;
+  }
   /** Move a section and its slides before or after another one (the agenda page's drag and arrows). */
   function moveSection(fromId, toId, after) {
     const r = (id) => rows.find((x) => x.kind === "section" && x.section === id);
@@ -636,7 +650,18 @@ export default function App() {
     addEventListener("keydown", on, true);
     // Keys pressed in the editor's own panels are theirs: don't let Excalidraw (listening on the document) move a
     // selected shape when you arrow through the slide list or a divider.
-    const fence = (e) => { if (e.target.closest?.(".nav, .insp, .splitter, .top, .steps, .dialog, .banner, .menu") && !e.target.closest(".excalidraw")) e.stopPropagation(); };
+    const fence = (e) => {
+      if (!e.target.closest?.(".nav, .insp, .splitter, .top, .steps, .dialog, .banner, .menu") || e.target.closest(".excalidraw")) return;
+      // a tool key (R, O, T, 1…) pressed in the slide list is for the canvas: let Excalidraw have it, and the keyboard
+      // goes to the canvas. The list keeps its own keys (arrows, Enter, F2, Delete, Tab, Shift F10).
+      const toolKey = e.target.closest(".tree") && !typing(e.target) && !e.metaKey && !e.ctrlKey && !e.altKey && /^[a-z0-9]$/i.test(e.key) && !menu && !ask && !ed.current?.readOnly;
+      if (toolKey) {
+        const ex = wrap.current?.querySelector(".excalidraw"); e.stopPropagation(); e.preventDefault();
+        if (ex) { ex.focus({ preventScroll: true }); ex.dispatchEvent(new KeyboardEvent("keydown", { key: e.key, code: e.code, shiftKey: e.shiftKey, bubbles: true, cancelable: true })); }
+        return;
+      }
+      e.stopPropagation();
+    };
     document.body.addEventListener("keydown", fence);
     const unload = (e) => { if (ed.current?.dirty || status.kind === "saving") { e.preventDefault(); e.returnValue = ""; } };
     addEventListener("beforeunload", unload);
@@ -750,11 +775,13 @@ export default function App() {
     </div>);
 
   // the widths you set are kept; on a narrower window the panels give way so the canvas keeps CANVAS_MIN
-  const navShown = Math.min(navW, Math.max(NAV.min, winW - (inspector ? INSP.min : 0) - CANVAS_MIN));
-  const insp = inspector ? Math.min(inspW, Math.max(INSP.min, winW - navShown - CANVAS_MIN)) : 0;
+  // too narrow for three columns: the inspector floats over the canvas's right side instead of squeezing it
+  const floatInsp = inspector && winW - NAV.min - INSP.min < FLOAT_BELOW;
+  const navShown = Math.min(navW, Math.max(NAV.min, winW - (inspector && !floatInsp ? INSP.min : 0) - CANVAS_MIN));
+  const insp = !inspector ? 0 : floatInsp ? Math.min(inspW, Math.max(INSP.min, winW - navShown - 120)) : Math.min(inspW, Math.max(INSP.min, winW - navShown - CANVAS_MIN));
   return (
-    <div className={`app${cur?.kind === "component" ? " is-original" : ""}${inspector ? "" : " no-insp"}${inspector && slot ? " dock-style" : " hide-style"}`}
-      style={{ "--nav": `${navShown}px`, "--insp": `${insp}px`, ...(slot ? { "--st-top": `${slot.top}px`, "--st-h": `${slot.h}px` } : {}) }}>
+    <div className={`app${cur?.kind === "component" ? " is-original" : ""}${inspector ? "" : " no-insp"}${floatInsp ? " float-insp" : ""}${inspector && slot ? " dock-style" : phone ? "" : " hide-style"}`}
+      style={{ "--nav": `${navShown}px`, "--insp": `${insp}px`, "--inspcol": `${floatInsp ? 0 : insp}px`, ...(slot ? { "--st-top": `${slot.top}px`, "--st-h": `${slot.h}px` } : {}) }}>
       <header className="top">
         <div className="deckcell"><span className="deckname" title={`Editing the deck folder ${session.name}`}>{deck?.title || session.name.replace(/\.deck$/, "")}</span></div>
         <div className="crumbs">{crumbs.map((t, i) => <span key={i} className={i === crumbs.length - 1 ? "last" : ""}>{t}</span>)}</div>
@@ -797,12 +824,10 @@ export default function App() {
           {vs && selCopy && !playing && (() => { const ps = vs.els.filter((x) => !x.isDeleted && x.customData?.excalideck?.use?.i === selCopy.i && !(x.type === "text" && x.containerId)); if (!ps.length) return null;
             const bs = ps.map(bbox), x0 = Math.min(...bs.map((b) => b[0])), y0 = Math.min(...bs.map((b) => b[1])), x1 = Math.max(...bs.map((b) => b[0] + b[2])), y1 = Math.max(...bs.map((b) => b[1] + b[3]));
             return box({ id: selCopy.i, x: x0, y: y0, width: x1 - x0, height: y1 - y0 }, 8, "ov-comp", `${selCopy.c}${selCopy.over.length ? " · own changes" : ""}`); })()}
-          {vs && makeCount > 0 && !selCopy && tab !== "comps" && !vs.editing && <button className="make-float" style={(() => { const by = new Map(vs.els.map((x) => [x.id, x])), bs = vs.sel.map((id) => by.get(id)).filter(Boolean).map(bbox); const [vx, vy] = toView(Math.max(...bs.map((b) => b[0] + b[2])), Math.min(...bs.map((b) => b[1]))); return { left: vx + 10, top: Math.max(4, vy - 34) }; })()}
-            onClick={() => setAsk({ kind: "make", ids: selIds() })} title="Make a component from the selected shapes">{I.comp} Make component</button>}
           {vs && flash && vs.els.filter((x) => flash.ids.has(x.id)).map((x) => box(x, 6, "ov-agent", "Changed in the files"))}
           {c?.kind === "agenda" && deck && <Agenda deck={deck} slides={slides} rows={rows} thumbs={lineThumbs} sel={c.sel ?? null} setSel={(sel) => setCur((x) => (x?.kind === "agenda" ? { ...x, sel } : x))}
             change={change} moveSection={moveSection} openSlide={(j) => { const [slug, step] = parseRef(deck.order[j].ref); go({ kind: "slide", slug, step }); }}
-            present={presentAt} editBoard={() => go({ kind: "board" })} askDelete={(row) => act("del", row)} say={say} undo={() => undoRedo("undo")} />}
+            present={presentAt} editBoard={() => go({ kind: "board" })} askDelete={(row) => act("del", row)} say={say} undo={() => undoRedo("undo")} upload={uploadImage} />}
           {e?.readOnly && !e.agenda && <div className="ro-banner">
             <span>{c?.kind === "generated" ? "Made by Excalideck from the agenda board, so it isn't edited here." : ""}</span>
             {deck?.board && <button className="btn sm" onClick={() => go({ kind: "board" })}>Edit the board</button>}
@@ -837,7 +862,7 @@ export default function App() {
           </div>)}
       </main>
 
-      {inspector && <Splitter side="right" label="Resize the inspector" width={insp} setWidth={setInspW} def={INSP.def} min={INSP.min} max={INSP.max} room={room(navShown)} />}
+      {inspector && !floatInsp && <Splitter side="right" label="Resize the inspector" width={insp} setWidth={setInspW} def={INSP.def} min={INSP.min} max={INSP.max} room={room(navShown)} />}
       {inspector && (
         <aside className="insp" aria-label="Inspector">
           <div className="tabs insp-tabs" role="tablist">{[["style", "Style"], ["animate", "Animate"], ["comps", "Components"]].map(([t, l]) => (
@@ -850,6 +875,7 @@ export default function App() {
               {c?.kind === "slide" && headOf(deck, c) ? <Animate head={headOf(deck, c)} stepNo={k >= 0 ? k + 1 : c.step} els={vs?.els} prevIds={prevIds} write={writeHead} preview={preview} playing={playing} readOnly={!!e?.readOnly} />
                 : <p className="hint">{c?.kind === "agenda" ? "The agenda moves by itself, in the style you pick on the page: the walk-through, each section's title card, and the returns. There's nothing to time here. Press Play on the page to see it; in Present, A shows the agenda from any slide." : c?.kind === "board" ? "The agenda board's cards zoom to their sections; it has no arrival of its own to set." : c?.kind === "component" ? "A component arrives with the slide or step its copy is on: set that on the slide. Its parts keep their names, so they morph from slide to slide." : "Made by Excalideck from the agenda board, so its animation is set there."}</p>}
             </div>
+            : styleable && phone ? <div className="pane"><p className="hint">The window is narrow, so the colours, stroke and text are behind the palette button in the bar under the canvas. Hide the inspector (top right) to see the whole slide.</p></div>
             : styleable ? <div className="style-slot" ref={slotRef} />
             : <div className="pane"><p className="hint">{c?.kind === "agenda" ? "Pick a style on the page. Every style uses your sections' titles and pictures." : e?.readOnly ? "This slide is made for you, so there's nothing to style here." : "Select something on the slide, or pick a drawing tool, to set its colour, stroke and text."}</p>
                 {e && !e.readOnly && <SaveNote status={status} />}</div>}
@@ -869,7 +895,7 @@ export default function App() {
       {ask?.kind === "make" && api.current && <MakeDialog api={api.current} ids={ask.ids} onCancel={() => setAsk(null)} onMake={makeNow} />}
       {ask?.kind === "delcomp" && (ask.inside ? <div className="dialog-back" onMouseDown={(ev) => { if (ev.target === ev.currentTarget) setAsk(null); }}><div className="dialog" role="dialog"><h3>“{ask.name}” is inside another component</h3><p className="hint">Delete or detach it there first: edit that component, select its copy of “{ask.name}”, and press Detach.</p><div className="acts"><button className="btn primary" autoFocus onClick={() => setAsk(null)}>OK</button></div></div></div>
         : <DeleteDialog name={ask.name} n={ask.n} slides={ask.slides} onCancel={() => setAsk(null)} onDelete={(how) => deleteComp(ask.name, how)} />)}
-      {ask?.kind === "repeats" && <RepeatsDialog deck={deck} groups={ask.groups} thumbOf={(slug) => lineThumbs.get(entryOf(deck, slug, 1))} titleOf={(slug) => deck.pictures.get(slug)?.title ?? slug}
+      {ask?.kind === "repeats" && <RepeatsDialog deck={deck} groups={ask.groups} thumbOf={(slug) => lineThumbs.get(entryOf(deck, slug, 1))} titleOf={(slug) => deck.pictures.get(slug)?.title ?? slug} sizeOf={(slug) => deck.pictures.get(slug)?.size ?? deck.size}
         preview={previewRepeats} onApply={applyRepeatsNow} onCancel={() => setAsk(null)} />}
       {present && <Present frame={present.frame} onEnd={endPresent} />}
     </div>

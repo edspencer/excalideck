@@ -9,14 +9,15 @@ its overview runs down the right. The deck chooser, which works like Localidraw'
 overview. Its config file has the same shape as Localidraw's.
 
 ```sh
-excalideck add ~/code/diagrams                       # a folder: every .excalidraw file under it
+excalideck add ~/code/diagrams                       # a folder: every deck under it
 excalideck add "~/talks/intro/Intro.excalidraw"      # one deck
 excalideck library -o
 ```
 
 Click the deck's name at the top of the sidebar to get to the chooser, then click a deck to present it on the left.
 It's the same player as `serve`, with the same keys and the same live reload. The page's link,
-`/library/?deck=<id>`, opens that deck again. **▶** presents it on its own, full window, with no sidebar.
+`/library/?deck=<id>`, opens that deck again. **▶** presents it on its own, full window, with no sidebar,
+and **Edit** opens it in the [slide editor](/editor/) in a new tab.
 <kbd>\\</kbd> shows or hides the sidebar, and <kbd>/</kbd> finds a deck by name.
 
 ## The overview
@@ -74,9 +75,9 @@ can edit it by hand:
 }
 ```
 
-- A **folder** brings in every `.excalidraw` file under it, sorted by name, with sub-folders as headings. It skips
+- A **folder** brings in every deck under it, each `.excalidraw` file and each [deck folder](/deck-format/), sorted by name, with sub-folders as headings. It skips
   dot-folders (so Localidraw's `.localidraw/trash` stays out), dotfiles and `node_modules`.
-- A **deck** is one file, so a library can gather decks from several repos.
+- A **deck** is one file or one deck folder, so a library can gather decks from several repos.
 - `name` is letters, digits, `-` and `_`. Left out, it's the folder or file name. It's the first part of each deck's
   id: `diagrams/apps/Road Map.excalidraw`, or `intro` for a deck listed on its own.
 - A path that isn't there any more stays listed, marked missing.
@@ -93,11 +94,12 @@ A running library reads the config on every request, so a change shows up in the
 | `remove <name\|path>` | take it out again. The files stay where they are |
 | `decks [--json]` | list the library, with each deck's id |
 
-The server only hands out files the library names: a listed deck, or an `.excalidraw` file inside a listed folder.
+The server only hands out decks the library names: a listed deck, or an `.excalidraw` file or deck folder inside a
+listed folder. **Edit** starts an editor for that one deck on a free port, on this machine only.
 Like `serve`, it listens on 127.0.0.1 only.
 
 ## Editing
 
-The library is read-only for now. Editing a deck in place, from the same page, is planned: the sidebar stays, and
-the player on the left gives way to an editor for the same deck id. The overview will then be where you set a
-slide's depth and series too.
+**Edit** opens the deck in the [slide editor](/editor/). A deck folder opens as it is. A `.excalidraw` file is offered a
+conversion to a deck folder beside it first, and that folder then shows up in the library too. The editors stop when
+the library does.

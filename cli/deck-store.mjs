@@ -94,6 +94,26 @@ export function readImage(dir, name) {
 }
 
 /**
+ * Add an image to the deck's images/ (an agenda card's picture). Only PNG, JPEG, GIF and WebP whose bytes say so,
+ * up to 20 MB, never over a different image of the same name. Returns { ok } or { ok: false, error, status }.
+ */
+const UPLOAD = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,80}\.(png|jpe?g|gif|webp)$/i;
+const MAGIC = { png: (b) => b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])), jpg: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
+  gif: (b) => b.subarray(0, 4).toString("latin1") === "GIF8", webp: (b) => b.subarray(0, 4).toString("latin1") === "RIFF" && b.subarray(8, 12).toString("latin1") === "WEBP" };
+export function writeImage(dir, name, buf) {
+  if (!UPLOAD.test(name)) return { ok: false, status: 400, error: "an image name like card.png (PNG, JPEG, GIF or WebP)" };
+  const ext = extname(name).slice(1).toLowerCase().replace("jpeg", "jpg");
+  if (!buf.length || buf.length > 20 * 1024 * 1024) return { ok: false, status: 413, error: "an image up to 20 MB" };
+  if (!MAGIC[ext](buf)) return { ok: false, status: 400, error: `that isn't a ${ext.toUpperCase()} image` };
+  const f = join(dir, "images", name);
+  if (existsSync(f)) return readFileSync(f).equals(buf) ? { ok: true, name } : { ok: false, status: 409, error: `images/${name} is already there` };
+  mkdirSync(join(dir, "images"), { recursive: true });
+  const tmp = join(dir, "images", `.${name}${TMP}`);
+  writeDurably(tmp, buf); renameSync(tmp, f);
+  return { ok: true, name };
+}
+
+/**
  * Call `onChange(signature)` whenever the deck's files change, from anyone. The signature is the files' and images'
  * hashes, so a caller can tell what changed (and ignore its own writes). Returns a function that stops watching.
  */

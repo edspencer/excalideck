@@ -144,7 +144,7 @@ test("on the canvas: a copy selects as one; moved, resized or pasted, it's still
 
 test("find repeats, and make the ticked ones copies without changing a thing", () => {
   const d = DECK(), groups = findRepeats(d);
-  const g = groups.find((x) => x.kind === "rect" && x.w === 200);
+  const g = groups.find((x) => x.kind === "size" && x.key.startsWith("size|rect|100|50"));
   assert.ok(g, "the 200x100 boxes");
   assert.equal(g.uses.length, 6);
   assert.equal(g.label, "Web");
@@ -250,4 +250,81 @@ test("find repeats keeps each shape's own morph key", () => {
   const keyOf = (deck, key) => compileDeck(deck).find((s) => s.key === key).elements[0].p.key ?? null;
   for (const k of ["one", "two", "three"]) assert.equal(keyOf(r.deck, k), keyOf(d, k), k);
   assert.doesNotMatch(text(r.deck)["styles.exd"], /key=/);
+});
+
+test("find repeats: labelled things at any size, shapes with things inside, no bare text, most useful first", () => {
+  const slide = (n, w) => `
+slide "S${n}"
+text crumb "a/b/c" 20,20
+rect db "Database" ${100 + n},300 ${w}x80 fill="#a5d8ff"
+rect card ${600 + n},300 300x200
+text title "Card ${n}" ${620 + n},320
+text note "small print" ${620 + n},440 fs=16
+`;
+  const d = parseDeck(files({
+    "deck.exd": "\nexcalideck 1\nsize 1600x900\nbackground #ffffff\n\none\ntwo\nthree\n",
+    "slides/one.exd": slide(1, 160), "slides/two.exd": slide(2, 200), "slides/three.exd": slide(3, 240),
+  }));
+  const gs = findRepeats(d);
+  assert.ok(!gs.some((g) => g.uses.some((u) => u.id === "crumb")), "bare text isn't suggested");
+  const db = gs.find((g) => g.kind === "label" && g.label === "Database");
+  assert.ok(db, "the same labelled box at three sizes");
+  assert.equal(db.name, "database");
+  assert.deepEqual(db.uses.map((u) => u.size[0]), [160, 200, 240]);
+  const card = gs.find((g) => g.kind === "group");
+  assert.deepEqual(card.parts, ["body", "text", "text-2"]);
+  assert.equal(gs[0], card, "a group of shapes ranks first");
+  assert.deepEqual(card.uses[1].differs, { "text.text": "Card 2" });
+  for (const u of [...db.uses, ...card.uses]) assert.equal(u.box.length, 4);
+  // making them: sizes stay per copy; a group becomes one copy of several parts
+  const r1 = applyRepeats(d, db, db.uses.map((u) => `${u.slug}/${u.id}`), db.name);
+  assert.match(text(r1.deck)["slides/three.exd"], /^use database db 103,300 240x80$/m);
+  const r2 = applyRepeats(r1.deck, card, card.uses.map((u) => `${u.slug}/${u.id}`), card.name);
+  const t = text(r2.deck)["slides/two.exd"];
+  assert.match(t, /^use card card 602,300 text\.text="Card 2"$/m);
+  assert.doesNotMatch(t, /^text (title|note) /m);
+  assert.match(text(r2.deck)["styles.exd"], /^component card 300x200\n {2}rect body 0,0 300x200\n {2}text text "Card 1" 20,20\n {2}text text-2 "small print" 20,140 fs=16$/m);
+  assertSameLook(d, r2.deck, "check");
+});
+
+test("a whole copy moved on a later step is one `~ copy x,y` line; detaching spreads it back to its parts", () => {
+  const { deck: d1 } = makeComponent(DECK(), "first", ["box", "note"], "card");
+  assert.match(text(d1)["slides/first.exd"], /^use card card 200,300$/m);
+  const move = (d, ref, dx, dy) => {
+    const op = openSlide(d, ref);
+    return saveSlide(d, op, op.elements.map((e) => (e.id.startsWith("card.") ? { ...e, x: e.x + dx, y: e.y + dy } : e)));
+  };
+  const r = move(d1, "first:2", 100, 50);
+  assert.ok(r.saved, JSON.stringify(r.report.conflicts));
+  const step = text(r.deck)["slides/first.exd"].split(/^step$/m)[1];
+  assert.match(step, /^~ card 300,350$/m);
+  assert.doesNotMatch(step, /^~ card\.\S+ [\d.-]+,[\d.-]+/m, "no move line per part");
+  const at = (d, ref, id) => { const e = compileDeck(d).find((s) => s.key === ref).elements.find((x) => x.id === id); return [e.x, e.y]; };
+  assert.deepEqual(at(r.deck, "first:2", "card.box"), [300, 350]);
+  assert.deepEqual(at(r.deck, "first:2", "card.note"), [310, 460]);
+  assert.deepEqual(at(r.deck, "first", "card.box"), [200, 300], "the first step stays");
+  assert.equal(compileDeck(r.deck).find((s) => s.key === "first:2").elements.find((x) => x.id === "card.box").r.fill, "#ffc9c9", "the step's own change stays");
+  // moving it again changes the same line
+  const r2 = move(r.deck, "first:2", -40, 0);
+  assert.ok(r2.saved, JSON.stringify(r2.report.conflicts));
+  const step2 = text(r2.deck)["slides/first.exd"].split(/^step$/m)[1];
+  assert.equal(step2.match(/^~ card /gm).length, 1);
+  assert.match(step2, /^~ card 260,350$/m);
+  // one part moved on its own: lines per part, as before
+  const op = openSlide(d1, "first:2");
+  const r3 = saveSlide(d1, op, op.elements.map((e) => (e.id === "card.note" ? { ...e, x: e.x + 10 } : e)));
+  assert.match(text(r3.deck)["slides/first.exd"], /^~ card\.note "changed" 220,410$/m);
+  // detaching the copy: the step moves each part instead, and every slide looks the same
+  const det = detachCopy(r.deck, "first", "card");
+  assert.doesNotMatch(text(det.deck)["slides/first.exd"], /^~ card /m);
+  assert.deepEqual(at(det.deck, "first:2", "box"), [300, 350]);
+  // deleting the copy before that step: the move goes with it
+  const op4 = openSlide(r.deck, "first");
+  const r4 = saveSlide(r.deck, op4, op4.elements.filter((e) => !e.id.startsWith("card.")));
+  assert.ok(r4.saved, JSON.stringify(r4.report.conflicts));
+  assert.doesNotMatch(text(r4.deck)["slides/first.exd"], /^~ card/m);
+  assert.doesNotThrow(() => compileDeck(r4.deck));
+  // a whole copy only moves: anything else is per part
+  const bad = parseDeck({ ...printDeck(d1), "slides/first.exd": printDeck(d1)["slides/first.exd"].replace("~ card.box", "~ card fill=\"#ffffff\"\n~ card.box") });
+  assert.throws(() => compileDeck(bad), /a whole copy can only move/);
 });

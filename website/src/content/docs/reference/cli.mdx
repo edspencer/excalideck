@@ -7,6 +7,7 @@ import { DEFAULT_PORT } from '../../../site.mjs';
 
 ```
 excalideck [serve] [deck.excalidraw] [--port <n>] [-o] [-q]
+excalideck edit <deck folder|deck.excalidraw> [--port <n>] [-o] [-q]
 excalideck library [folder…] [--port <n>] [-o] [-q]
 excalideck add <folder|deck> [--name <name>] · remove <name|path> · decks [--json]
 excalideck new <name> · build <talk.mjs> · dev <talk.mjs|deck.excalidraw>
@@ -27,8 +28,9 @@ the command that does take it.
 | Command | |
 |---|---|
 | `serve [deck]` | present a deck in the browser until <kbd>Ctrl</kbd>+<kbd>C</kbd>, reloading when the file changes. The default command. With no deck named, the one `.excalidraw` file in the folder; with none, the bundled example ([Presenting a deck](/presenting/)) |
+| `edit <deck>` | edit a deck folder in the browser, saving into its text files ([Edit a deck in the slide editor](/editor/)). Given a `.excalidraw` file, it offers to convert it first |
 | `library [folder…]` | every deck in the library on one page, with a picker down the right ([Your deck library](/library/)) |
-| `add <path>` | put a folder (every `.excalidraw` under it) or one deck in the library, `~/.excalideck/config.json`. `--name` names it |
+| `add <path>` | put a folder (every deck under it) or one deck in the library, `~/.excalideck/config.json`. `--name` names it |
 | `remove <name\|path>` | take a folder or deck out of the library. The files stay |
 | `decks` | list the library, with each deck's id |
 | `new <name>` | write `<name>.mjs`, a starter script, and build it into `<name>.excalidraw` |
@@ -46,9 +48,9 @@ the command that does take it.
 
 | Option | Commands | |
 |---|---|---|
-| `--port <n>` | `serve`, `dev`, `library` | the port to serve on (default <code>{DEFAULT_PORT}</code>) |
-| `-o`, `--open` | `serve`, `dev`, `library` | open it in your browser once it answers |
-| `-q`, `--quiet` | `serve`, `library` | print only the first line, `excalideck <version>: <url>` |
+| `--port <n>` | `serve`, `edit`, `dev`, `library` | the port to serve on (default <code>{DEFAULT_PORT}</code>) |
+| `-o`, `--open` | `serve`, `edit`, `dev`, `library` | open it in your browser once it answers |
+| `-q`, `--quiet` | `serve`, `edit`, `library` | print only the first line, `excalideck <version>: <url>` |
 | `--name <name>` | `add` | what to call the folder or deck in the library |
 | `--json` | `check`, `busy`, `doctor`, `decks` | one JSON document on stdout, and nothing else |
 | `--verbose` | `check` | every item in every list, and notes as well as warnings |

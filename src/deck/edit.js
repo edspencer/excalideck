@@ -266,6 +266,31 @@ export function saveSlide(deck, opened, savedElements, { current, prefer } = {})
   }
   // deleted from here on: later steps, and slides that start from= here, stop changing it (it's gone)
   if (report.removed.length && loc.kind === "picture") forgetLater(d, loc, new Set(report.removed), was);
+  // a whole copy moved on a later step (or on a slide that starts from= another): one `~ copy x,y` line, not one
+  // per part. Only when every part moved by the same amount and nothing else about them changed.
+  const wholeMoved = new Set();
+  if (stepOps) {
+    const savedById = new Map(saved.map((e) => [e.id, e])), byCopy = new Map();
+    for (const b of base) { const o = origin[b.id]; if (o?.from === "component" && o.at) (byCopy.get(o.instance) ?? byCopy.set(o.instance, []).get(o.instance)).push(b); }
+    for (const [inst, parts] of byCopy) {
+      let d0 = null;
+      const same = parts.every((b) => {
+        const e = savedById.get(b.id); if (!e || (now && !now.has(b.id))) return false;
+        const f = changes(b, e, styles);
+        if (f.x === undefined || Object.keys(f.p).length || Object.keys(f).some((k) => !["p", "x", "y"].includes(k))) return false;
+        const dd = [e.x - b.x, e.y - b.y];
+        d0 ??= dd;
+        return Math.abs(dd[0] - d0[0]) < 0.01 && Math.abs(dd[1] - d0[1]) < 0.01;
+      });
+      if (!same || !d0 || stepOps.some((op) => op.op === "change" && op.id.startsWith(inst + ".") && op.f.x !== undefined)) continue;
+      const at = origin[parts[0].id].at, x = r2(at[0] + d0[0]), y = r2(at[1] + d0[1]);
+      const own = stepOps.find((op) => (op.op === "add" ? op.item : op.op ? null : op)?.id === inst);
+      if (own) { const u = own.op === "add" ? own.item : own; u.x = x; u.y = y; } // placed here: its own `use` line moves
+      else { const op = stepOps.find((o) => o.op === "change" && o.id === inst); if (op) Object.assign(op.f, { x, y }); else stepOps.push({ op: "change", id: inst, f: { p: {}, x, y } }); }
+      for (const b of parts) wholeMoved.add(b.id);
+      report.changed.push([inst, ["x"]]);
+    }
+  }
   // changes and additions, in drawing order
   const inOrder = [...saved].sort((a, b) => (predOf.has(a.id) ? order.indexOf(a.id) : -1) - (predOf.has(b.id) ? order.indexOf(b.id) : -1));
   inOrder.forEach((e) => {
@@ -279,6 +304,7 @@ export function saveSlide(deck, opened, savedElements, { current, prefer } = {})
       else { const at = pred ? indexAfter(pic.items, pred) : 0; pic.items.splice(at, 0, item); }
       return;
     }
+    if (wholeMoved.has(e.id)) return;
     const f = changes(b, e, styles);
     if (f.kind) { report.conflicts.push(`${e.id}: changed kind (${b.kind} → ${e.kind}); delete it and draw a new one`); return; }
     if (isEmpty(f)) return;
@@ -357,10 +383,12 @@ function indexAfter(items, id) { const i = items.findIndex((x) => !x.op && (x.id
  */
 function forgetLater(d, { slug, step }, gone, order) {
   const before = (id) => { let i = order.indexOf(id); while (i > 0 && gone.has(order[i - 1])) i--; return i > 0 ? order[i - 1] : ""; };
+  // `~ copy x,y` moves a whole copy: it goes once every part of that copy is gone
+  const wholeGone = (id) => { const ps = order.filter((x) => x.startsWith(id + ".")); return !order.includes(id) && ps.length > 0 && ps.every((x) => gone.has(x)); };
   const fix = (ops, here = false) => {
     for (let i = ops.length - 1; i >= 0; i--) {
       const op = ops[i];
-      if (!here && (op.op === "change" || op.op === "remove") && gone.has(op.id)) { ops.splice(i, 1); continue; }
+      if (!here && (op.op === "change" || op.op === "remove") && (gone.has(op.id) || (op.op === "change" && wholeGone(op.id)))) { ops.splice(i, 1); continue; }
       for (const o of [op.item, op.f]) if (o && o.after !== undefined && gone.has(o.after)) o.after = before(o.after);
     }
   };

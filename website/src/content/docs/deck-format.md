@@ -19,9 +19,13 @@ slides are made from the board with a camera. The player draws it exactly as it 
 ```sh
 excalideck convert talk.excalidraw      # writes talk.deck/
 excalideck talk.deck                    # present it, as with any deck
+excalideck edit talk.deck               # edit it in the browser
 excalideck check talk.deck
 excalideck export talk.deck             # back to talk.excalidraw
 ```
+
+[Edit a deck in the slide editor](/editor/) covers the editor, and [Editing a deck by hand](/hand-editing/) is the
+short version of this page for an agent.
 
 ## A folder, not one file
 
@@ -92,6 +96,9 @@ moves smoothly from slide to slide. A size after the place (`use card c3 900,600
 its parts' places and sizes, its lines' and arrows' points, and the components inside it. Text keeps its size.
 `-body` on a `use` line leaves that part out.
 
+On a later step, or a slide that starts `from=` another, `~ c2 700,600` moves the whole copy there. Only a place can
+follow a copy's name; anything else is changed part by part. `^` takes a shape or a part (`^c2.body`), not a copy.
+
 `convert` only shares what is exactly the same. It names repeated looks as styles and lists shapes that look alike
 but differ, so you can decide what to merge.
 
@@ -160,6 +167,7 @@ An editor opens one slide or step as an Excalidraw scene and saves it back. Each
 - a shape from an earlier step: a `~` line on this step
 - a part of a component: an override on the `use` line (`body.fill=#ffc9c9`)
 - a whole copy moved or resized: its `use` line's place and size, and nothing else
+- a whole copy from an earlier step moved: one `~ copy x,y` line on this step
 - a copy pasted or duplicated, on this slide or another: a new `use` line (a partial copy leaves the other parts out)
 - a deleted shape: its line goes, or a `-` line if it came from earlier
 - a new shape: a `+` line, with a readable id
@@ -180,8 +188,10 @@ for all, and Detach turns it back into plain shapes. Edit opens the component it
 many slides change with it; what you change there goes into `styles.exd`. Deleting a component first asks whether its
 copies stay as plain shapes or go too.
 
-Find repeats suggests shapes that look alike across the deck: the same kind and size, on three or more slides. It shows
-each one and how it differs (its words, its colour), so you can untick any, name the component, and preview it. Making
+Find repeats suggests components from shapes that repeat three or more times: the same kind of shape with the same
+label, at any size (each copy keeps its own); shapes with others drawn inside them; and shapes of the same kind and
+size. Bare text is left out, and the most useful come first. It shows each one and how it differs (its size, words or
+colour), so you can untick any, name the component, and preview it. Making
 it checks that every slide still looks exactly as before, and nothing changes until you press Make. It's one undo.
 
 ## Converted decks
