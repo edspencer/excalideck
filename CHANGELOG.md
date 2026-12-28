@@ -1,5 +1,19 @@
 # excalideck
 
+## 0.9.0
+
+### Minor Changes
+
+- [#34](https://github.com/edspencer/excalideck/pull/34) [`0968a12`](https://github.com/edspencer/excalideck/commit/0968a12d2a134b398ba5b0697120823a685d5bad) Thanks [@edspencer](https://github.com/edspencer)! - The library's new **⋯** menu exports a deck, as a `.zip` of its deck folder or as one `.excalidraw` file.
+
+- [#28](https://github.com/edspencer/excalideck/pull/28) [`c778af4`](https://github.com/edspencer/excalideck/commit/c778af40f5ac44b49592c0a6c28a5f8bfcb83899) Thanks [@edspencer](https://github.com/edspencer)! - The library, the slide editor and Present are one app at one address. **Edit** in the library opens the editor in the same tab, at `/editor/?deck=<id>`, and an arrow at the top left saves and goes back. It used to start a server on a new port for each deck, so the editor's settings and its backup of unsaved work were lost whenever the port changed. `excalideck edit <deck>` runs the same app on that one deck. Links work through a local proxy at any `.localhost` name, and a running library now refuses requests under any other name, so a website can't read your decks through DNS rebinding. `excalideck library -o` opens the library page.
+
+### Patch Changes
+
+- [#32](https://github.com/edspencer/excalideck/pull/32) [`f5402a2`](https://github.com/edspencer/excalideck/commit/f5402a232b8739ead9e9dd825a3185c7f5df955c) Thanks [@edspencer](https://github.com/edspencer)! - Editor: a picture dropped, pasted or placed on a slide is stored in the deck's `images/`. Before, the slide was saved without it, and the picture was gone after a reload. An SVG is stored as a PNG.
+
+- [#35](https://github.com/edspencer/excalideck/pull/35) [`d75b899`](https://github.com/edspencer/excalideck/commit/d75b8993130aaf16bbf9749cbcd21a9c5e02b8c8) Thanks [@edspencer](https://github.com/edspencer)! - The slide editor no longer asks a public server (esm.sh) for fonts it doesn't carry, such as the Chinese, Japanese and Korean one. Those characters are drawn in a system font.
+
 ## 0.8.0
 
 ### Minor Changes
