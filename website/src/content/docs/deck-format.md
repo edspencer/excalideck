@@ -98,24 +98,54 @@ title "A talk"
 size 1600x900
 background #ffffff
 
-agenda agenda-board
-  section today card=card-1 "Where we are"
-  section next card=card-2 "What comes next"
+agenda spotlight "Today"
+  walk
+  section today "Where we are"
+  section next "What comes next" return=no
+  section extras "Extras" off
 
-overview
-focus today
-zoom today
+intro
+section today
   flow
   flow:2 series=build
-overview
-zoom next nomark
+section next
+  plan
+section extras
+  appendix
 ```
 
-`title` names the deck; without it, the folder's name is used. Indentation is the [overview](/library/)'s depth. `flow:2` is the second step of `slides/flow.exd`. The agenda names
-a `board` picture and its sections. `overview`, `focus <section>` and `zoom <section>` make agenda slides from it
-with a camera, as the builder's [board](/board/) does. Cards turn to colour once their section is covered: a zoom
-covers its section, a focus doesn't; `mark` and `nomark` say otherwise. Reorder the sections here and the agenda
-slides follow.
+`title` names the deck; without it, the folder's name is used. Indentation is the [overview](/library/)'s depth.
+`flow:2` is the second step of `slides/flow.exd`. A `section` line starts a section; the slides indented under it are
+its own.
+
+The `agenda` line picks a style: `camera`, `one-by-one`, `spotlight`, `route`, `cards`, or `drawing` (a board you
+drew yourself). Change that one word to change how the whole agenda looks and moves; the animation isn't written
+anywhere in the deck. The quoted text is the agenda's title. The lines under it say only what differs from the
+default:
+
+| Line | Means | Without it |
+| --- | --- | --- |
+| `walk` | before the first section, each item gets its own press | one press shows the agenda |
+| `walk today next` | only those items get their own press | |
+| `return always` / `return never` | come back to the agenda between sections | back after a section of 5 or more slides |
+| `route even` | Route spaces its stops evenly | spaced by section length |
+| `board agenda-board` | the slide `drawing` shows | |
+| `section <id> "Title"` | a section, and its card | |
+
+A section line can end with `picture=` (a slide such as `flow:2`, an image in `images/`, or `none`; by default its
+first slide), `return=yes` or `return=no` (just after this section), `off` (no card on the agenda: its slides still
+play, in their place) and `skip` (its slides aren't shown when presenting, unless you start on one of them).
+`card=` is the shape that stands for it on a drawn board.
+
+While presenting, <kbd>A</kbd> shows the agenda from any slide, marked with how far the talk has really got: done
+(its last slide has been shown), "you are here" (the section you pressed A in), next, and not yet visited. Press
+<kbd>A</kbd> again to go back. Click an item to go to its section's first slide. The marks are worked out as you
+present; an export (`render`, `record`, or the plain .excalidraw) shows them by position instead, as if the talk had
+gone in order.
+
+Older decks write the agenda out by hand, `agenda <board>` with `overview`, `focus <section>` and `zoom <section>`
+lines in the running order. They still play exactly as they did. The editor shows them as `drawing`, and rewrites
+them as settings the first time you change one.
 
 ## Editing a slide in Excalidraw
 
