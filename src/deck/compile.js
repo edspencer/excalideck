@@ -45,7 +45,7 @@ export function expandUse(u, deck, over = u.over, hide = u.hide, depth = 0) {
   return out;
 }
 
-function applyFields(el, f) {
+export function applyFields(el, f) {
   for (const k of ["text", "style", "x", "y", "w", "h", "extras", "lextras"]) if (f[k] !== undefined) el[k] = f[k];
   for (const [k, v] of Object.entries(f.p || {})) { if (v === undefined) delete el.p[k]; else el.p[k] = v; }
   if (f.extras && !Object.keys(f.extras).length) delete el.extras;
