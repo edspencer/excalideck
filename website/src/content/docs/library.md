@@ -78,7 +78,7 @@ can edit it by hand:
   dot-folders (so Localidraw's `.localidraw/trash` stays out), dotfiles and `node_modules`.
 - A **deck** is one file, so a library can gather decks from several repos.
 - `name` is letters, digits, `-` and `_`. Left out, it's the folder or file name. It's the first part of each deck's
-  id: `diagrams/aem/Asset Priming.excalidraw`, or `intro` for a deck listed on its own.
+  id: `diagrams/apps/Road Map.excalidraw`, or `intro` for a deck listed on its own.
 - A path that isn't there any more stays listed, marked missing.
 
 A running library reads the config on every request, so a change shows up in the picker within a few seconds.

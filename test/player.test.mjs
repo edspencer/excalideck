@@ -16,8 +16,8 @@ const pw = await playwright(quiet);
 test("a box drilling down into a region moves its label smoothly from the centre to the top left", { skip: !pw && "needs Playwright" }, async () => {
   // a centred label on a box becomes the top-left label of a dashed region with the same text
   const d = new Deck();
-  d.frame("Box").box("Logs bucket", { x: 600, y: 400, w: 520, h: 120, size: 32 });
-  d.frame("Region").region("Logs bucket", { x: 300, y: 250, w: 410, h: 230 });
+  d.frame("Box").box("Storage box", { x: 600, y: 400, w: 520, h: 120, size: 32 });
+  d.frame("Region").region("Storage box", { x: 300, y: 250, w: 410, h: 230 });
   const dir = mkdtempSync(join(tmpdir(), "excalideck-player-"));
   const file = d.save(join(dir, "deck.excalidraw"));
   const { server } = createServer({ root: ROOT, version: VERSION, deckFile: file, outDir: dir });
@@ -33,7 +33,7 @@ test("a box drilling down into a region moves its label smoothly from the centre
       const fillText = CanvasRenderingContext2D.prototype.fillText;
       window.__at = [];
       CanvasRenderingContext2D.prototype.fillText = function (t, x, y) {
-        if (t === "Logs bucket") { const m = this.getTransform(); window.__at.push([m.a * x + m.c * y + m.e, m.b * x + m.d * y + m.f]); }
+        if (t === "Storage box") { const m = this.getTransform(); window.__at.push([m.a * x + m.c * y + m.e, m.b * x + m.d * y + m.f]); }
         return fillText.apply(this, arguments);
       };
     });
