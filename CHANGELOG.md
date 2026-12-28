@@ -1,5 +1,34 @@
 # excalideck
 
+## 0.8.0
+
+### Minor Changes
+
+- [#21](https://github.com/edspencer/excalideck/pull/21) [`a5f15d4`](https://github.com/edspencer/excalideck/commit/a5f15d42b5f1a449e59897adf29e3d8f838fc52d) Thanks [@edspencer](https://github.com/edspencer)! - Experimental: a deck can be a folder of text files, one per slide, instead of one `.excalidraw` file. Build-up steps
+  say only what changes, repeated looks are named once, and the agenda's slides are made from the board with a camera.
+  `excalideck convert` writes a folder from an `.excalidraw` deck and `excalideck export` writes it back; `serve`,
+  `check`, `render` and `record` take a folder too. The player now exposes `__deck.timeline(from, to)` for tests.
+
+- [#20](https://github.com/edspencer/excalideck/pull/20) [`0b70d08`](https://github.com/edspencer/excalideck/commit/0b70d08dca104f874816f2c654998e540f2937c9) Thanks [@edspencer](https://github.com/edspencer)! - Time each entrance yourself with `delay`: milliseconds from when a slide's new shapes start to come in, scaled by its
+  speed, in place of the automatic stagger. Bullets half a second apart with a second between groups are `0, 500,
+  1000`, then `2000, 2500`. It's an option on `box()`, `text()`, `image()` and `arrow()`, and
+  `customData.excalideck.delay` in the file. An arrow never arrives before the shapes it joins, and in a `zoom` a delayed
+  shape waits for the camera to stop, then appears in place. `excalideck check` warns about a delay that isn't a number, 0 or
+  more, which the player ignores.
+
+- [#26](https://github.com/edspencer/excalideck/pull/26) [`5381d73`](https://github.com/edspencer/excalideck/commit/5381d73a29f4398f88b2be66c3bf5e3624df863f) Thanks [@edspencer](https://github.com/edspencer)! - Experimental: `excalideck edit <deck>` opens a slide editor in the browser. It's Excalidraw, one slide at a time, with
+  the slide list, build-up steps, agenda styles, reusable components and Present around it. Every change is saved into
+  the deck folder's text files, and changes an agent makes to those files show up as you work. An `.excalidraw` deck is
+  converted to a folder beside it first; the file itself is never changed.
+  
+  The library lists deck folders next to `.excalidraw` files, and **Edit** opens either in the editor.
+
+### Patch Changes
+
+- [#20](https://github.com/edspencer/excalideck/pull/20) [`0b70d08`](https://github.com/edspencer/excalideck/commit/0b70d08dca104f874816f2c654998e540f2937c9) Thanks [@edspencer](https://github.com/edspencer)! - Ellipses with a solid outline and a solid fill are filled again. The player filled every shape with the even-odd rule,
+  and rough.js draws that fill as two overlapping loops, so it cancelled itself out. It now uses rough.js's own rule, as
+  Excalidraw does: even-odd only for lines, curves and paths, so a closed line that crosses itself keeps its holes.
+
 ## 0.7.0
 
 ### Minor Changes
