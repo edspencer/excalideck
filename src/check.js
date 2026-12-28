@@ -51,7 +51,8 @@ export function check(data) {
       if ("badDelay" in it) push(issues, "warn", `${describe(it)}: customData.excalideck.delay is ${JSON.stringify(it.badDelay)}, so it's ignored: use milliseconds, 0 or more`);
       // inside the frame?
       const r = it.pts ? bboxPts(it.pts) : rect(it);
-      if (!s.view && (r.x < -2 || r.y < -2 || r.x + r.w > s.w + 2 || r.y + r.h > s.h + 2)) push(issues, "warn", `${describe(it)} sticks out of the frame`);
+      // (not on a slide that's a zoomed-in view: a view, or a generated agenda slide drawn through the camera)
+      if (!s.view && !s.zoomed && (r.x < -2 || r.y < -2 || r.x + r.w > s.w + 2 || r.y + r.h > s.h + 2)) push(issues, "warn", `${describe(it)} sticks out of the frame`);
       // labels that don't fit
       if (it.label && isShape(it)) {
         const lines = it.label.text.split("\n"), fs = it.label.fs;

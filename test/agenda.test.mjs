@@ -12,6 +12,7 @@ import { setPrecision } from "../src/deck/format.js";
 import { agendaPlan, STYLE_IDS } from "../src/deck/agenda.js";
 import { toSettings, setStyle, setWalk, setReturn, setSection, setTitle } from "../src/deck/agenda-edit.js";
 import { addSection } from "../src/deck/structure.js";
+import { check } from "../src/check.js";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 setPrecision(15);
@@ -117,4 +118,16 @@ test("the player is told what it needs for honest marks", () => {
   assert.ok(frames.filter((f) => !f.aside).every((f) => f.agenda), "A goes somewhere from every slide");
   const alts = scene.elements.filter((e) => e.customData?.excalideck?.alt);
   assert.ok(alts.length && alts.every((e) => ["done", "todo", "next"].every((m) => m in e.customData.excalideck.alt)));
+});
+
+test("check: a zoomed agenda slide drawn through the camera isn't 'sticking out'; a real slide still is", () => {
+  const f = printDeck(regular()), slide = "slides/the-hidden-risks.exd";
+  const [pic, ...steps] = f[slide].split(/^(?=step\b)/m);
+  const legacy = parseDeck({ ...f, [slide]: pic.trimEnd() + '\nrect off "Off" 1500,800 300x200\n\n' + steps.join("") });
+  const scene = toExcalidrawScene(legacy), frames = scene.elements.filter((e) => e.type === "frame");
+  assert.ok(frames.some((f) => f.customData?.excalideck?.zoomed), "the focus and zoom slides say so");
+  const r = check(scene), out = r.slides.filter((s) => s.issues.some((i) => /sticks out/.test(i.msg)));
+  assert.ok(out.length >= 1, "the slide with a box off its edge still says so");
+  const zoomed = new Set(frames.filter((f) => f.customData?.excalideck?.zoomed).map((f) => f.name));
+  assert.ok(out.every((s) => !zoomed.has(s.name)), "no zoomed slide does");
 });

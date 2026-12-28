@@ -439,6 +439,7 @@ export function toExcalidrawScene(deck, opts = {}) {
     }
     elements.push(...els);
     const cd = { ...(s.depth ? { depth: s.depth } : {}), ...(s.series ? { series: s.series } : {}), ...(s.view && s.raw ? { view: s.view } : {}),
+      ...(s.view && !s.raw ? { zoomed: true } : {}), // drawn through the camera already: the frame crops it, on purpose
       ...(s.section ? { section: s.section } : {}), ...(s.last ? { last: true } : {}), ...(s.aside ? { aside: true } : {}), ...(s.skip ? { skip: s.section } : {}),
       ...(s.agendaAt != null ? { agenda: frameOf(s.agendaAt) } : {}) };
     elements.push({ id: fid, type: "frame", x: fx, y: fy, width: s.w, height: s.h, angle: 0, strokeColor: "#bbb", backgroundColor: "transparent",
