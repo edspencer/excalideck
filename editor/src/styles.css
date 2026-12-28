@@ -268,7 +268,7 @@ input[type=number]:focus, .fld input:focus, .ag-row input:focus { border-color: 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 /* Excalidraw's style panel, docked in the inspector's Style tab (it would otherwise float over the slide) */
 .style-slot { flex: 1; min-height: 0; }
-.app.dock-style .excalidraw .App-menu__left { position: fixed !important; top: var(--st-top); right: 0; left: auto; width: calc(var(--insp) - 1px); max-height: var(--st-h); height: var(--st-h); overflow: auto; box-shadow: none !important; border-radius: 0; padding: 10px 14px 16px; background: #fff; margin: 0; }
+.app.dock-style .excalidraw .App-menu__left { position: fixed !important; top: var(--st-top); right: 0; left: auto; width: calc(var(--insp) - 1px); max-height: var(--st-h) !important; height: var(--st-h) !important; overflow: auto; box-shadow: none !important; border-radius: 0; padding: 10px 14px 16px; background: #fff; margin: 0; }
 .app.dock-style .excalidraw .App-menu__left .panelColumn { max-height: none !important; overflow: visible; }
 .app.hide-style .excalidraw .App-menu__left { display: none !important; }
 .tab-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--primary); margin-left: 5px; vertical-align: 2px; }

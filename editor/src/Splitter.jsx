@@ -2,6 +2,13 @@
 // limits), or double-click it to put the panel back to its usual width. Widths are remembered between sessions.
 import { useCallback, useEffect, useRef, useState } from "react";
 
+/** The window's width, kept up to date. */
+export function useWindowWidth() {
+  const [w, setW] = useState(innerWidth);
+  useEffect(() => { const on = () => setW(innerWidth); addEventListener("resize", on); return () => removeEventListener("resize", on); }, []);
+  return w;
+}
+
 export const CANVAS_MIN = 760; // Excalidraw switches to its phone layout (no style panel) below about 730 px
 
 /** A remembered width, clamped to [min, max] and to what the window leaves the canvas. */
@@ -41,8 +48,6 @@ export function Splitter({ side, label, width, setWidth, def, min, max, room }) 
     e.preventDefault(); e.stopPropagation();
     setWidth(lim(v));
   };
-  // the window got narrower: give the canvas its room back
-  useEffect(() => { const on = () => { if (width > lim(width)) setWidth(lim(width)); }; on(); addEventListener("resize", on); return () => removeEventListener("resize", on); });
   return (
     <div className={`splitter ${side}${active ? " active" : ""}`} role="separator" aria-orientation="vertical" aria-label={label}
       aria-valuenow={width} aria-valuemin={min} aria-valuemax={max} tabIndex={0}

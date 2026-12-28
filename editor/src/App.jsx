@@ -10,7 +10,7 @@ import { fromScene, openSlide } from "../../src/deck/edit.js";
 import { addStep, deleteStep } from "../../src/deck/steps.js";
 import { drawThumbs } from "./thumbs.js";
 import { Nav, VIEWS } from "./Nav.jsx";
-import { Splitter, useWidth, CANVAS_MIN } from "./Splitter.jsx";
+import { Splitter, useWidth, useWindowWidth, CANVAS_MIN } from "./Splitter.jsx";
 import { I } from "./icons.jsx";
 
 const NEVER = CaptureUpdateAction.NEVER;
@@ -33,6 +33,7 @@ export default function App() {
   const [view, setViewRaw] = useState(() => localStorage.getItem("excalideck.editor.view") || "outline");
   const [navW, setNavW] = useWidth("excalideck.editor.nav", NAV.def, NAV.min, NAV.max);
   const [inspW, setInspW] = useWidth("excalideck.editor.inspector", INSP.def, INSP.min, INSP.max);
+  const winW = useWindowWidth();
   const [inspector, setInspector] = useState(() => localStorage.getItem("excalideck.editor.inspectorShown") !== "0");
   const [status, setStatus] = useState({ kind: "saved" });
   const [clash, setClashRaw] = useState(null);
@@ -465,10 +466,12 @@ export default function App() {
       </div>
     </div>);
 
-  const insp = inspector ? inspW : 0;
+  // the widths you set are kept; on a narrower window the panels give way so the canvas keeps CANVAS_MIN
+  const navShown = Math.min(navW, Math.max(NAV.min, winW - (inspector ? INSP.min : 0) - CANVAS_MIN));
+  const insp = inspector ? Math.min(inspW, Math.max(INSP.min, winW - navShown - CANVAS_MIN)) : 0;
   return (
     <div className={`app${inspector ? "" : " no-insp"}${inspector && slot ? " dock-style" : " hide-style"}`}
-      style={{ "--nav": `${navW}px`, "--insp": `${insp}px`, ...(slot ? { "--st-top": `${slot.top}px`, "--st-h": `${slot.h}px` } : {}) }}>
+      style={{ "--nav": `${navShown}px`, "--insp": `${insp}px`, ...(slot ? { "--st-top": `${slot.top}px`, "--st-h": `${slot.h}px` } : {}) }}>
       <header className="top">
         <div className="deckcell"><span className="deckname" title={`Editing the deck folder ${session.name}`}>{session.name.replace(/\.deck$/, "")}</span></div>
         <div className="crumbs">{crumbs.map((t, i) => <span key={i} className={i === crumbs.length - 1 ? "last" : ""}>{t}</span>)}</div>
@@ -483,7 +486,7 @@ export default function App() {
       </header>
 
       <Nav rows={rows} thumbs={thumbs} cur={cur} view={view} setView={setView} onOpen={openRow} changed={changedRows} stats={stats} isCurrent={isCurrent} />
-      <Splitter side="left" label="Resize the slide list" width={navW} setWidth={setNavW} def={NAV.def} min={NAV.min} max={NAV.max} room={room(insp)} />
+      <Splitter side="left" label="Resize the slide list" width={navShown} setWidth={setNavW} def={NAV.def} min={NAV.min} max={NAV.max} room={room(insp)} />
 
       <main className="center">
         {recovery && <div className="banner warn">
@@ -532,7 +535,7 @@ export default function App() {
           </div>)}
       </main>
 
-      {inspector && <Splitter side="right" label="Resize the inspector" width={inspW} setWidth={setInspW} def={INSP.def} min={INSP.min} max={INSP.max} room={room(navW)} />}
+      {inspector && <Splitter side="right" label="Resize the inspector" width={insp} setWidth={setInspW} def={INSP.def} min={INSP.min} max={INSP.max} room={room(navShown)} />}
       {inspector && (
         <aside className="insp" aria-label="Inspector">
           <div className="tabs insp-tabs" role="tablist"><button role="tab" aria-selected="true" className="on">Style</button></div>
