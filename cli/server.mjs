@@ -22,6 +22,7 @@ export const HOST = "127.0.0.1";
  * @param {string} o.version   printed by /api/health and /api/busy
  * @param {string} [o.deckFile] the deck to serve at /deck.excalidraw
  * @param {string} [o.outDir]  a folder to expose at /out/ (the render contact sheet)
+ * @param {object} [o.editor]  the slide editor (cli/edit.mjs): its routes first, and the built editor at /editor/
  * @param {object} [o.library] library mode instead of one deck: { configFile } or { config } (a fixed one, for
  *   folders named on the command line). / is the picker, /api/decks the list and /deck/<id> each deck.
  */
@@ -40,6 +41,14 @@ export function createServer(o) {
     // SPEC §8. Both must answer without auth; /api/busy must be cheap and must not walk the disk.
     if (p === "/api/health") return json(200, { ok: true, version: o.version });
     if (p === "/api/busy") return json(200, { busy: false, version: o.version, counts: {} });
+    if (o.editor && o.editor.handle(req, res, p)) return;
+    if (o.editor && p.startsWith("/editor/")) { // the built editor: editor/dist
+      const f = join(o.root, "editor", "dist", p.slice("/editor/".length) || "index.html");
+      if (!f.startsWith(join(o.root, "editor", "dist"))) return send(403, "text/plain", "forbidden");
+      if (!existsSync(f) || !statSync(f).isFile()) return send(404, "text/plain", "not found");
+      res.writeHead(200, { "content-type": MIME[extname(f)] ?? "application/octet-stream", "cache-control": p.includes("/assets/") ? "max-age=31536000, immutable" : "no-store" });
+      return res.end(readFileSync(f));
+    }
 
     if (o.library) {
       // The config is read on every request, so an edit to it shows up on the next refresh. Nothing is cached.

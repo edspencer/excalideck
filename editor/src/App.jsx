@@ -1,0 +1,590 @@
+// The Excalideck slide editor. One slide at a time in Excalidraw; the deck is the folder's files (session.js), and
+// every change is a write to them. Nothing here keeps a copy of the deck that could drift from the files.
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import { CaptureUpdateAction, Excalidraw } from "@excalidraw/excalidraw";
+import { Session } from "./session.js";
+import { outline, entryOf, refOf } from "./outline.js";
+import { openScene, generatedScene, computeSave, filesToWrite, changedIds, PAGE, page } from "./editing.js";
+import { compileDeck, parseRef } from "../../src/deck/compile.js";
+import { fromScene, openSlide } from "../../src/deck/edit.js";
+import { addStep, deleteStep } from "../../src/deck/steps.js";
+import { drawThumbs } from "./thumbs.js";
+import { Nav, VIEWS } from "./Nav.jsx";
+import { Splitter, useWidth, useWindowWidth, CANVAS_MIN } from "./Splitter.jsx";
+import { I } from "./icons.jsx";
+
+const NEVER = CaptureUpdateAction.NEVER;
+const SURROUND = "#e8eaef";
+const UI = { canvasActions: { loadScene: false, saveToActiveFile: false, export: false, saveAsImage: false, clearCanvas: false, changeViewBackgroundColor: false, toggleTheme: false }, tools: { image: true } };
+const INITIAL = { elements: [], appState: { viewBackgroundColor: SURROUND, currentItemFontFamily: 5 } };
+const NAV = { def: 292, min: 200, max: 480 }, INSP = { def: 316, min: 264, max: 460 };
+const versum = (els) => els.reduce((s, e) => s + e.version, els.length * 1e6);
+const busyCanvas = (as) => !!(as.editingTextElement || as.newElement || as.multiElement || as.resizingElement || as.selectionElement || as.isResizing || as.isRotating);
+const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+const STORE = (name) => `excalideck.unsaved.${name}`;
+
+export default function App() {
+  const S = useRef(null); if (!S.current) S.current = new Session();
+  const session = S.current;
+  const [phase, setPhase] = useState("loading");
+  const [offer, setOffer] = useState(null);
+  const [, bump] = useReducer((x) => x + 1, 0);
+  const [cur, setCur] = useState(null); // { kind: "slide", slug, step } | { kind: "board" } | { kind: "generated", entry }
+  const [view, setViewRaw] = useState(() => localStorage.getItem("excalideck.editor.view") || "outline");
+  const [navW, setNavW] = useWidth("excalideck.editor.nav", NAV.def, NAV.min, NAV.max);
+  const [inspW, setInspW] = useWidth("excalideck.editor.inspector", INSP.def, INSP.min, INSP.max);
+  const winW = useWindowWidth();
+  const [inspector, setInspector] = useState(() => localStorage.getItem("excalideck.editor.inspectorShown") !== "0");
+  const [status, setStatus] = useState({ kind: "saved" });
+  const [clash, setClashRaw] = useState(null);
+  const [scope, setScopeRaw] = useState("later");
+  const [toast, setToastRaw] = useState(null);
+  const [thumbs, setThumbs] = useState(new Map());
+  const [changedRows, setChangedRows] = useState(new Set());
+  const [flash, setFlash] = useState(null);
+  const [vs, setVs] = useState(null); // what the canvas shows: for overlays
+  const [present, setPresent] = useState(null);
+  const [recovery, setRecovery] = useState(null);
+  const [showNew, setShowNew] = useState(true);
+  const api = useRef(null), wrap = useRef(), ed = useRef(null), pointer = useRef(false), timer = useRef(), chain = useRef(Promise.resolve());
+  const curRef = useRef(cur); curRef.current = cur;
+  const scopeRef = useRef(scope); scopeRef.current = scope;
+  const clashRef = useRef(null);
+
+  const say = useCallback((text, action, kind = "") => {
+    const id = Math.random();
+    setToastRaw({ id, text, action, kind });
+    setTimeout(() => setToastRaw((t) => (t?.id === id ? null : t)), action ? 9000 : 5000);
+  }, []);
+  const setClash = (v) => { clashRef.current = v; setClashRaw(v); };
+  const setView = (v) => { setViewRaw(v); localStorage.setItem("excalideck.editor.view", v); };
+
+  // ── the deck, and what's worked out from it ──
+  const deck = session.deck;
+  const slides = useMemo(() => { try { return deck ? compileDeck(deck) : []; } catch (e) { return []; } }, [deck]);
+  const rows = useMemo(() => (deck ? outline(deck, slides) : []), [deck, slides]);
+  useEffect(() => { if (deck && slides.length) drawThumbs(deck, slides, setThumbs); }, [deck, slides]);
+
+  // ── loading ──
+  useEffect(() => {
+    session.load().then((r) => {
+      if (r.convert) { setOffer(r.convert); setPhase("convert"); return; }
+      session.listen();
+      setPhase("ready");
+      const kept = localStorage.getItem(STORE(session.name));
+      if (kept) try { setRecovery(JSON.parse(kept)); } catch { localStorage.removeItem(STORE(session.name)); }
+      const first = session.deck.order.findIndex((e) => e.ref);
+      const [slug, step] = parseRef(session.deck.order[first]?.ref ?? [...session.deck.pictures.keys()][0]);
+      setCur({ kind: "slide", slug, step });
+    }).catch((e) => { setPhase("error"); setStatus({ kind: "error", text: e.message }); });
+    return session.on(onSession);
+  }, []);
+  async function convertNow() {
+    setPhase("loading");
+    const r = await fetch("/api/convert", { method: "POST", headers: { "x-excalideck": "1" } });
+    if (!r.ok) { setPhase("convert"); say(`Couldn't convert it: ${(await r.json()).error}`, null, "bad"); return; }
+    location.reload();
+  }
+
+  // ── which slide is open, and its scene ──
+  const refNow = (c = curRef.current) => (!c ? null : c.kind === "slide" ? refOf(c.slug, c.step) : c.kind === "board" ? session.deck.board?.slug : null);
+  function fit(w, h) {
+    const a = api.current; if (!a) return;
+    const { width, height } = a.getAppState();
+    if (!width || !height) return;
+    const z = Math.min((0.92 * width) / w, (0.86 * height) / h, 2);
+    a.updateScene({ appState: { zoom: { value: z }, scrollX: width / (2 * z) - w / 2, scrollY: height / (2 * z) - h / 2 + 8 / z }, captureUpdate: NEVER });
+  }
+  /** Put the open slide on the canvas: afresh (new slide: fit, clear selection), or in place (keep selection and view). */
+  function load({ inPlace = false, select = null } = {}) {
+    const a = api.current, c = curRef.current, d = session.deck;
+    if (!a || !c || !d) return;
+    let scene, info;
+    try {
+      if (c.kind === "generated") { scene = generatedScene(d, compileDeck(d)[c.entry]); info = { readOnly: true }; }
+      else { const ref = refNow(c); scene = openScene(d, ref); info = { ref, opened: scene.opened }; }
+    } catch (e) { say(`Can't open that slide: ${e.message}`, null, "bad"); return; }
+    const as = a.getAppState();
+    const sel = select ?? (inPlace ? as.selectedElementIds : {});
+    a.addFiles(Object.values(scene.files));
+    a.updateScene({ elements: scene.elements, appState: { viewModeEnabled: !!info.readOnly, viewBackgroundColor: SURROUND, selectedElementIds: sel, ...(inPlace ? {} : { editingGroupId: null }) }, captureUpdate: NEVER });
+    a.history.clear();
+    ed.current = { ...info, size: scene.size, base: d, baseText: { ...session.texts }, basePrint: info.readOnly ? null : session.printed(d), lastDeck: d, lastOpened: info.opened,
+      synced: versum(a.getSceneElementsIncludingDeleted()), dirty: false, external: false };
+    if (!inPlace) { fit(...scene.size); setScopeRaw("later"); }
+    bump();
+  }
+  useEffect(() => { if (phase === "ready" && api.current && cur) load(); }, [phase, cur?.kind, cur?.slug, cur?.step, cur?.entry]);
+  const onApi = useCallback((a) => { if (!api.current) { api.current = a; window.__exd = { api: a, session, ed }; /* for tests and debugging */ setTimeout(() => { if (curRef.current) load(); }, 0); } }, []);
+
+  /** Go somewhere else, saving first. */
+  async function go(next) {
+    await flush();
+    setFlash(null);
+    setCur(next);
+    if (next.kind === "slide") setChangedRows((s) => { const n = new Set(s); for (const r of rows) if (r.kind === "slide" && r.slug === next.slug) n.delete(r.id); return n; });
+  }
+  function openRow(r) {
+    if (r.kind === "slide") {
+      const c = curRef.current;
+      if (c?.kind === "slide" && c.slug === r.slug) return; // already here (whichever step)
+      return go({ kind: "slide", slug: r.slug, step: r.firstStep });
+    }
+    if (r.kind === "agenda") return session.deck.board ? go({ kind: "board" }) : r.entries.length && go({ kind: "generated", entry: r.entries[0] });
+    return go({ kind: "generated", entry: r.entries[0] });
+  }
+  const isCurrent = useCallback((r) => {
+    const c = cur; if (!c) return false;
+    if (r.kind === "slide") return c.kind === "slide" && c.slug === r.slug && (c.step >= r.firstStep && c.step <= r.lastStep || !rows.some((x) => x !== r && x.slug === r.slug && c.step >= x.firstStep && c.step <= x.lastStep) && r === rows.find((x) => x.slug === r.slug));
+    if (r.kind === "agenda") return c.kind === "board" || (c.kind === "generated" && r.entries.includes(c.entry));
+    return c.kind === "generated" && r.entries.includes(c.entry);
+  }, [cur, rows]);
+
+  // ── saving ──
+  const onChange = useCallback((els, as) => {
+    const e = ed.current;
+    if (!e || e.readOnly) { trackView(els, as); return; }
+    if (guardPage(els)) return;
+    const v = versum(els);
+    if (v !== e.synced) {
+      e.dirty = true;
+      setStatus((s) => (s.kind === "pending" || s.kind === "clash" || s.kind === "paused" ? s : { kind: "pending" }));
+      schedule();
+      keepUnsaved(els);
+    }
+    trackView(els, as);
+  }, []);
+  function schedule(ms = 600) { clearTimeout(timer.current); timer.current = setTimeout(trySave, ms); }
+  function trySave() {
+    const a = api.current, e = ed.current;
+    if (!a || !e || (!e.dirty && !e.external)) return;
+    if (pointer.current || busyCanvas(a.getAppState())) return schedule(300); // never swap the canvas under a drag or while typing
+    if (!e.dirty) { const theirs = e.pendingFlash; load({ inPlace: true }); if (theirs?.length) showFlash(theirs); return; } // only their change: show it
+    save();
+  }
+  /** Save now if anything's pending; resolves once it's on disk (or refused). */
+  function flush() { clearTimeout(timer.current); return ed.current?.dirty ? save() : chain.current; }
+  function save(opts = {}) { chain.current = chain.current.then(() => doSave(opts)).catch((err) => { console.error(err); setStatus({ kind: "error", text: err.message }); }); return chain.current; }
+
+  async function doSave({ prefer } = {}) {
+    const a = api.current, e = ed.current;
+    if (!a || !e || e.readOnly || (!e.dirty && !prefer)) return;
+    if (session.error) { setStatus({ kind: "paused", text: `The deck's files don't read right now, so saving is paused: ${session.error}` }); return; }
+    const v0 = versum(a.getSceneElementsIncludingDeleted()), canvas = a.getSceneElements();
+    setStatus({ kind: "saving" });
+    const three = e.external || prefer;
+    let res;
+    try {
+      res = three ? computeSave({ base: e.lastDeck, opened: e.lastOpened, canvas, current: session.deck, prefer })
+        : computeSave({ base: e.base, opened: e.opened, canvas, scope: scopeRef.current });
+    } catch (err) { res = { saved: false, report: { conflicts: [err.message] } }; }
+    if (!res.saved) {
+      const c = res.report.conflicts;
+      e.synced = v0; e.dirty = versum(a.getSceneElementsIncludingDeleted()) !== v0;
+      if (three && c.some((x) => /changed both|deleted here|deleted on disk/.test(x))) {
+        setClash({ conflicts: c });
+        setStatus({ kind: "clash", text: "Not saved: the same thing changed in the files and here" });
+      } else setStatus({ kind: "error", text: `Not saved: ${c.join("; ")}` });
+      keepUnsaved(canvas, true);
+      return;
+    }
+    const files = three
+      ? filesToWrite({ disk: session.texts, baseText: session.texts, basePrint: session.printed(session.deck), outPrint: session.printed(res.deck) })
+      : filesToWrite({ disk: session.texts, baseText: e.baseText, basePrint: e.basePrint, outPrint: session.printed(res.deck) });
+    const ref = e.ref, title = res.deck.pictures.get(parseRef(ref)[0])?.title ?? ref;
+    const w = await session.write(files, { label: `edit “${title}”`, ref });
+    if (!w.ok) {
+      if (w.stale?.length) { e.external = true; setStatus({ kind: "pending", text: "Someone changed the files: merging" }); return; } // the external event retries
+      setStatus({ kind: "error", text: `Not saved: ${w.error}` }); e.dirty = true; schedule(3000); return;
+    }
+    const changedMeanwhile = versum(a.getSceneElementsIncludingDeleted()) !== v0;
+    const renamed = Object.entries(res.report.renamed || {}).filter(([k, v]) => k !== v);
+    e.lastDeck = session.deck; e.lastOpened = openSlide(session.deck, ref);
+    if (three) {
+      // merged with someone else's change: start this step afresh from what's on disk now, showing their change
+      setClash(null);
+      if (!changedMeanwhile) { const theirs = e.pendingFlash; load({ inPlace: true, select: mapSel(a.getAppState().selectedElementIds, renamed) }); if (theirs?.length) showFlash(theirs); }
+      else { ed.current.external = true; schedule(); }
+    } else if (renamed.length && !changedMeanwhile) {
+      const keep = { ...ed.current };
+      load({ inPlace: true, select: mapSel(a.getAppState().selectedElementIds, renamed) });
+      Object.assign(ed.current, { base: keep.base, baseText: keep.baseText, basePrint: keep.basePrint, opened: keep.opened }); // the chip still covers the whole visit
+    } else { e.synced = v0; e.dirty = changedMeanwhile; }
+    if (!ed.current.dirty) { setStatus({ kind: "saved" }); localStorage.removeItem(STORE(session.name)); }
+    else schedule();
+    if (res.report.alsoChanges?.length && !three) e.also = res.report.alsoChanges;
+    bump();
+  }
+  const mapSel = (sel, renamed) => { const m = new Map(renamed); return Object.fromEntries(Object.keys(sel || {}).map((id) => [m.get(id) ?? m.get(id.replace(/\.t$/, "")) ?? id, true])); };
+  const unsavedT = useRef(0);
+  function keepUnsaved(els, now = false) { // so a crashed or closed tab can offer the work back
+    if (!now && Date.now() - unsavedT.current < 800) return;
+    unsavedT.current = Date.now();
+    const e = ed.current; if (!e || e.readOnly) return;
+    try { localStorage.setItem(STORE(session.name), JSON.stringify({ ref: e.ref, at: Date.now(), opened: e.lastOpened, canvas: els.filter((x) => x.id !== PAGE && !x.isDeleted) })); } catch { /* full: the server copy is what counts */ }
+  }
+
+  // The white page is the slide's edge: if it's been unlocked, moved or deleted, put it back.
+  function guardPage(els) {
+    const e = ed.current, pg = els.find((x) => x.id === PAGE);
+    if (!e || (pg && !pg.isDeleted && pg.locked && pg.x === 0 && pg.y === 0 && Math.abs(pg.width - e.size[0]) < 0.5 && Math.abs(pg.height - e.size[1]) < 0.5)) return false;
+    const a = api.current, rest = a.getSceneElementsIncludingDeleted().filter((x) => x.id !== PAGE);
+    a.updateScene({ elements: [page(e.size[0], e.size[1], session.deck.background), ...rest], captureUpdate: NEVER });
+    e.synced = versum(a.getSceneElementsIncludingDeleted());
+    return true;
+  }
+
+  // ── someone else changed the files ──
+  function onSession(ev) {
+    if (ev.type === "offline") { setStatus((s) => ({ kind: "error", text: "The editor's server isn't answering. Your work stays here; it saves when it's back." })); return; }
+    if (ev.type === "online") { setStatus((s) => (s.kind === "error" ? { kind: ed.current?.dirty ? "pending" : "saved" } : s)); if (ed.current?.dirty) schedule(100); return; }
+    if (ev.type !== "external") return;
+    bump();
+    if (session.error) { setStatus({ kind: "paused", text: `The deck's files don't read right now, so saving is paused: ${session.error}` }); return; }
+    const d = session.deck, c = curRef.current, e = ed.current;
+    // which slides changed: mark them in the list
+    const touched = new Set(ev.paths.filter((p) => p.startsWith("slides/")).map((p) => p.slice(7, -4)));
+    setChangedRows((s) => { const n = new Set(s); for (const r of outline(d, null)) if (r.kind === "slide" && touched.has(r.slug) && !(c?.kind === "slide" && c.slug === r.slug)) n.add(r.id); return n; });
+    say(`Changed in the files: ${ev.paths.length > 3 ? plural(ev.paths.length, "file") : ev.paths.join(", ")}`, null, "agent");
+    if (!c) return;
+    // is the open slide still there?
+    if (c.kind === "slide" && (!d.pictures.has(c.slug) || c.step > d.pictures.get(c.slug).steps.length + 1)) {
+      const gone = !d.pictures.has(c.slug);
+      say(gone ? "The slide you had open was deleted in the files" : "The step you had open was deleted in the files", null, "agent");
+      if (e?.dirty) say("Your unsaved change on it is kept: it's offered back next time you open the editor", null, "bad");
+      const first = d.order.find((x) => x.ref);
+      return setCur(gone ? (first ? { kind: "slide", slug: parseRef(first.ref)[0], step: parseRef(first.ref)[1] } : null) : { ...c, step: d.pictures.get(c.slug).steps.length + 1 });
+    }
+    if (!e || e.readOnly) return load({ inPlace: true });
+    let theirs = [];
+    try { theirs = changedIds(e.lastOpened, openSlide(d, e.ref)); } catch { /* it no longer opens: the save below says why */ }
+    // merge with what's pending here, or just show theirs, once the canvas is still (never under a drag or typing)
+    e.external = true; e.pendingFlash = [...new Set([...(e.pendingFlash || []), ...theirs])];
+    if (!clashRef.current) schedule(e.dirty ? 50 : 0);
+  }
+  function showFlash(ids) { setFlash({ ids: new Set(ids), at: Date.now() }); setTimeout(() => setFlash((f) => (f && Date.now() - f.at >= 4000 ? null : f)), 4200); }
+  async function settle(prefer) {
+    setClash(null);
+    ed.current.dirty = true;
+    await save({ prefer });
+  }
+
+  // ── undo and redo: writes of the files' earlier text ──
+  async function undoRedo(dir) {
+    if (present) return;
+    const e = ed.current;
+    if (e?.dirty) {
+      await flush();
+      if (ed.current?.dirty && dir === "undo") { // it couldn't be saved: undo it on the canvas
+        load({ inPlace: true }); setClash(null); setStatus({ kind: "saved" }); localStorage.removeItem(STORE(session.name));
+        return say("Undid your unsaved change");
+      }
+    }
+    await chain.current;
+    const r = await session.step(dir);
+    if (r.nothing) return say(dir === "undo" ? "Nothing to undo" : "Nothing to redo");
+    if (!r.ok) return say(`Can't ${dir}: ${r.why || r.error || "the files changed"}`, null, "bad");
+    say(`${dir === "undo" ? "Undid" : "Redid"}: ${r.entry.label}`);
+    bump();
+    const target = r.entry.goto ?? r.entry.ref, c = curRef.current;
+    if (target && target !== refNow()) {
+      const [slug, step] = parseRef(target);
+      if (session.deck.pictures.has(slug)) { setCur(target === session.deck.board?.slug ? { kind: "board" } : { kind: "slide", slug, step: Math.min(step, session.deck.pictures.get(slug).steps.length + 1) }); return; }
+    }
+    if (c?.kind === "slide" && !session.deck.pictures.has(c.slug)) { const f = session.deck.order.find((x) => x.ref); if (f) setCur({ kind: "slide", slug: parseRef(f.ref)[0], step: parseRef(f.ref)[1] }); return; }
+    if (c?.kind === "slide" && c.step > session.deck.pictures.get(c.slug).steps.length + 1) { setCur({ ...c, step: session.deck.pictures.get(c.slug).steps.length + 1 }); return; }
+    load({ inPlace: true });
+  }
+
+  // ── build steps ──
+  async function writeDeck(next, label, meta = {}) {
+    const files = filesToWrite({ disk: session.texts, baseText: session.texts, basePrint: session.printed(session.deck), outPrint: session.printed(next) });
+    const w = await session.write(files, { label, ...meta });
+    if (!w.ok) { say(`Not done: ${w.stale?.length ? "the files changed just then; try again" : w.error}`, null, "bad"); return false; }
+    bump();
+    return true;
+  }
+  async function newStep() {
+    const c = curRef.current; if (c?.kind !== "slide") return;
+    await flush();
+    let r; try { r = addStep(session.deck, c.slug, c.step); } catch (e) { return say(`Can't add a step: ${e.message}`, null, "bad"); }
+    if (await writeDeck(r.deck, `add step ${c.step + 1}`, { ref: refOf(c.slug, c.step) })) {
+      setCur({ kind: "slide", slug: c.slug, step: c.step + 1 });
+      say(`Added step ${c.step + 1}, a copy of step ${c.step}. What you change here shows from step ${c.step + 1} on.`);
+      focusCanvas();
+    }
+  }
+  async function removeStep(k) {
+    const c = curRef.current; if (c?.kind !== "slide") return;
+    await flush();
+    let r; try { r = deleteStep(session.deck, c.slug, k); } catch (e) { return say(`Can't delete step ${k}: ${e.message}`, null, "bad"); }
+    const n = session.deck.pictures.get(c.slug).steps.length + 1;
+    if (await writeDeck(r.deck, `delete step ${k}`, { ref: refOf(c.slug, c.step) })) {
+      const left = session.deck.pictures.get(c.slug).steps.length + 1, step = Math.min(left, k < c.step ? c.step - 1 : c.step);
+      if (step === c.step) load(); else setCur({ kind: "slide", slug: c.slug, step });
+      say(`Deleted step ${k}.${k < n ? " The steps after it look as they did." : ""}`, ["Undo", () => undoRedo("undo")]);
+    }
+  }
+  function setScope(v) {
+    if (v === scopeRef.current) return;
+    scopeRef.current = v; setScopeRaw(v);
+    if (ed.current && !ed.current.readOnly) { ed.current.dirty = true; save(); }
+  }
+  const focusCanvas = () => setTimeout(() => wrap.current?.querySelector(".excalidraw")?.focus({ preventScroll: true }), 60);
+
+  // ── present ──
+  async function startPresent(fromStart) {
+    await flush();
+    const c = curRef.current, d = session.deck;
+    let i = 0;
+    if (!fromStart && c) {
+      if (c.kind === "generated") i = c.entry;
+      else if (c.kind === "board") i = Math.max(0, d.order.findIndex((x) => x.agenda));
+      else { i = entryOf(d, c.slug, c.step); for (let s = c.step - 1; i < 0 && s >= 1; s--) i = entryOf(d, c.slug, s); i = Math.max(0, i); }
+    }
+    if (ed.current?.dirty) say("Presenting what's saved: your latest change couldn't be saved yet", null, "bad");
+    setPresent({ frame: i + 1 });
+  }
+  function endPresent(idx) {
+    setPresent(null);
+    const d = session.deck, e = d.order[idx];
+    if (!e) return;
+    if (e.ref) { const [slug, step] = parseRef(e.ref); setCur({ kind: "slide", slug, step }); }
+    else setCur({ kind: "generated", entry: idx });
+    focusCanvas();
+  }
+
+  // ── keys ──
+  useEffect(() => {
+    const typing = (t) => t && ((/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) && !["checkbox", "radio", "button"].includes(t.type)) || t.isContentEditable);
+    const on = (e) => {
+      if (present) return;
+      const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
+      if (mod && !e.altKey && (k === "z" || k === "y")) {
+        if (typing(e.target)) return; // the text box's own undo
+        e.preventDefault(); e.stopPropagation();
+        undoRedo(k === "y" || e.shiftKey ? "redo" : "undo");
+        return;
+      }
+      if (mod && k === "s") { e.preventDefault(); e.stopPropagation(); flush(); return; }
+      if (mod && e.key === "Enter") { e.preventDefault(); e.stopPropagation(); startPresent(e.shiftKey); return; }
+      if (e.altKey && !mod && /^Digit[1-4]$/.test(e.code)) { e.preventDefault(); e.stopPropagation(); setView(VIEWS[+e.code.slice(5) - 1][0]); return; }
+      if (document.activeElement?.closest?.(".tree") && (e.key === "ArrowDown" || e.key === "ArrowUp") && !mod) {
+        e.preventDefault(); e.stopPropagation();
+        const ids = [...document.querySelectorAll(".tree [data-row]")].map((n) => n.dataset.row), here = ids.findIndex((id) => isCurrent(rows.find((r) => r.id === id) || {}));
+        const next = rows.find((r) => r.id === ids[Math.max(0, Math.min(ids.length - 1, here + (e.key === "ArrowDown" ? 1 : -1)))]);
+        if (next) openRow(next);
+      }
+    };
+    addEventListener("keydown", on, true);
+    // Keys pressed in the editor's own panels are theirs: don't let Excalidraw (listening on the document) move a
+    // selected shape when you arrow through the slide list or a divider.
+    const fence = (e) => { if (e.target.closest?.(".nav, .insp-tabs, .splitter, .top, .steps, .dialog, .banner") && !e.target.closest(".excalidraw")) e.stopPropagation(); };
+    document.body.addEventListener("keydown", fence);
+    const unload = (e) => { if (ed.current?.dirty || status.kind === "saving") { e.preventDefault(); e.returnValue = ""; } };
+    addEventListener("beforeunload", unload);
+    return () => { removeEventListener("keydown", on, true); document.body.removeEventListener("keydown", fence); removeEventListener("beforeunload", unload); };
+  });
+  useEffect(() => {
+    const down = (e) => { if (e.target.closest?.(".excalidraw")) pointer.current = true; };
+    const up = () => { if (pointer.current) { pointer.current = false; if (ed.current?.dirty) schedule(250); } };
+    addEventListener("pointerdown", down, true); addEventListener("pointerup", up, true); addEventListener("pointercancel", up, true);
+    return () => { removeEventListener("pointerdown", down, true); removeEventListener("pointerup", up, true); removeEventListener("pointercancel", up, true); };
+  }, []);
+
+  // ── the canvas refits when the panels change size ──
+  useEffect(() => {
+    const el = wrap.current; if (!el) return;
+    let t;
+    const ro = new ResizeObserver(() => { clearTimeout(t); t = setTimeout(() => { api.current?.refresh(); if (ed.current) fit(...ed.current.size); }, 60); });
+    ro.observe(el); return () => { ro.disconnect(); clearTimeout(t); };
+  }, [phase]);
+
+  // what the canvas shows, for overlays (one update per frame at most, and only when something we draw depends on it)
+  const raf = useRef();
+  function trackView(els, as) {
+    cancelAnimationFrame(raf.current);
+    raf.current = requestAnimationFrame(() => setVs((v) => {
+      const sel = Object.keys(as.selectedElementIds || {}), ver = versum(els), tool = as.activeTool?.type;
+      if (v && v.scrollX === as.scrollX && v.scrollY === as.scrollY && v.zoom === as.zoom.value && v.ver === ver && v.sel.join() === sel.join() && v.tool === tool && v.editing === !!as.editingTextElement && v.w === as.width) return v;
+      return { scrollX: as.scrollX, scrollY: as.scrollY, zoom: as.zoom.value, sel, ver, tool, editing: !!as.editingTextElement, w: as.width, els };
+    }));
+  }
+
+  // ── the Style tab: Excalidraw's own style panel, docked in the inspector ──
+  const styleable = !!vs && !ed.current?.readOnly && (vs.sel.length > 0 || vs.editing || !["selection", "hand", "eraser", "laser", "lasso"].includes(vs.tool));
+  const slotRef = useRef(), [slot, setSlot] = useState(null), slotNow = useRef(null);
+  const showSlot = inspector && styleable;
+  useLayoutEffect(() => {
+    const put = (v) => { const o = slotNow.current; if (o === v || (o && v && o.top === v.top && o.h === v.h)) return; slotNow.current = v; setSlot(v); };
+    const el = slotRef.current;
+    if (!showSlot || !el) { put(null); return; }
+    const measure = () => { const r = el.getBoundingClientRect(); put({ top: Math.round(r.top), h: Math.round(r.height) }); };
+    measure(); const ro = new ResizeObserver(measure); ro.observe(el); return () => ro.disconnect();
+  }, [showSlot]);
+
+  // ── derived for display ──
+  const c = cur, e = ed.current;
+  const pic = c?.kind === "slide" ? deck?.pictures.get(c.slug) : null, n = pic ? pic.steps.length + 1 : 0;
+  const row = rows.find(isCurrent);
+  const sectionOf = (r) => { const k = rows.indexOf(r); for (let j = k; j >= 0; j--) if (rows[j].kind === "section") return rows[j]; return null; };
+  const title = c?.kind === "slide" ? pic?.title ?? c.slug : c?.kind === "board" ? "Agenda board" : c?.kind === "generated" ? slides[c.entry]?.title : "";
+  const crumbs = [row && sectionOf(row)?.title, title, n > 1 ? `step ${c.step} of ${n}` : null].filter(Boolean);
+  const live = useMemo(() => {
+    if (!vs || !e || e.readOnly || n < 2) return [];
+    try { return changedIds(e.opened, { elements: vs.els.filter((x) => x.id !== PAGE && !x.isDeleted) }); } catch { return []; }
+  }, [vs?.ver, e?.opened, n]);
+  const removedToo = useMemo(() => {
+    if (!vs || !e || e.readOnly || n < 2) return 0;
+    const now = new Set(vs.els.filter((x) => !x.isDeleted).map((x) => x.id));
+    return fromScene(e.opened.elements).filter((x) => !now.has(x.id)).length;
+  }, [vs?.ver, e?.opened, n]);
+  const nChanged = live.length + removedToo;
+  const scopeOpts = !c || c.kind !== "slide" ? [] : c.step === n ? [["later", `Step ${c.step} only`], ["all", `All ${n} steps`]]
+    : c.step === 1 ? [["only", "Step 1 only"], ["later", `All ${n} steps`]]
+    : [["only", `Step ${c.step} only`], ["later", `Steps ${c.step}–${n}`], ["all", `All ${n} steps`]];
+  const sc = scopeOpts.some(([v]) => v === scope) ? scope : "later";
+  const prevIds = useMemo(() => {
+    if (c?.kind !== "slide" || c.step < 2 || !deck) return null;
+    try { return new Set(openSlide(deck, refOf(c.slug, c.step - 1)).elements.map((x) => x.id)); } catch { return null; }
+  }, [deck, c?.slug, c?.step]);
+  const toView = (x, y) => [(x + vs.scrollX) * vs.zoom, (y + vs.scrollY) * vs.zoom];
+  const bbox = (x) => { if (x.points) { const xs = x.points.map((p) => p[0] + x.x), ys = x.points.map((p) => p[1] + x.y); return [Math.min(...xs), Math.min(...ys), Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)]; } return [x.x, x.y, x.width, x.height]; };
+  const box = (x, pad, cls, label) => { const [bx, by, bw, bh] = bbox(x), [vx, vy] = toView(bx, by); return <div key={cls + x.id} className={cls} style={{ left: vx - pad, top: vy - pad, width: bw * vs.zoom + 2 * pad, height: bh * vs.zoom + 2 * pad }}>{label && <span>{label}</span>}</div>; };
+  const stats = deck ? `${plural(rows.filter((r) => r.kind === "slide").length, "slide")} · ${plural(rows.filter((r) => r.kind === "section").length, "section")} · ${plural(rows.filter((r) => r.steps > 1).length, "build-up")}` : "";
+  const room = (other) => () => innerWidth - other - CANVAS_MIN;
+
+  if (phase === "loading") return <div className="loading">Opening the deck…</div>;
+  if (phase === "error") return <div className="loading">Couldn't open the deck: {status.text}</div>;
+  if (phase === "convert") return (
+    <div className="convert">
+      <div className="dialog" role="dialog" aria-labelledby="cv-h">
+        <h3 id="cv-h">Convert {offer.file} into a deck folder?</h3>
+        <p className="hint">The editor works on a deck folder: a small text file per slide, which you and an AI agent can both edit. It goes beside the file, as <b>{offer.target}/</b>. {offer.exists ? "It's there already, from an earlier conversion: it opens as it is." : "Every number and every shape's wobble is kept, so it looks and moves the same."}</p>
+        <p className="hint"><b>{offer.file}</b> itself isn't changed.</p>
+        <div className="acts"><button className="btn primary" autoFocus onClick={convertNow}>{offer.exists ? `Open ${offer.target}` : "Convert and edit"}</button></div>
+      </div>
+    </div>);
+
+  // the widths you set are kept; on a narrower window the panels give way so the canvas keeps CANVAS_MIN
+  const navShown = Math.min(navW, Math.max(NAV.min, winW - (inspector ? INSP.min : 0) - CANVAS_MIN));
+  const insp = inspector ? Math.min(inspW, Math.max(INSP.min, winW - navShown - CANVAS_MIN)) : 0;
+  return (
+    <div className={`app${inspector ? "" : " no-insp"}${inspector && slot ? " dock-style" : " hide-style"}`}
+      style={{ "--nav": `${navShown}px`, "--insp": `${insp}px`, ...(slot ? { "--st-top": `${slot.top}px`, "--st-h": `${slot.h}px` } : {}) }}>
+      <header className="top">
+        <div className="deckcell"><span className="deckname" title={`Editing the deck folder ${session.name}`}>{session.name.replace(/\.deck$/, "")}</span></div>
+        <div className="crumbs">{crumbs.map((t, i) => <span key={i} className={i === crumbs.length - 1 ? "last" : ""}>{t}</span>)}</div>
+        <div className="hdr-toast" aria-live="polite">{toast && <div key={toast.id} className={`toast ${toast.kind}`} title={toast.text}>{toast.kind === "agent" && <span className="agent-dot" />}<span className="tx">{toast.text}</span>{toast.action && <button onClick={() => { toast.action[1](); setToastRaw(null); }}>{toast.action[0]}</button>}</div>}</div>
+        <Status status={status} />
+        <span className="ur">
+          <button className="btn icon" title="Undo (⌘Z)" aria-label="Undo" disabled={!session.undoStack.length && !e?.dirty} onClick={() => undoRedo("undo")}>{I.undo}</button>
+          <button className="btn icon" title="Redo (⇧⌘Z)" aria-label="Redo" disabled={!session.redoStack.length} onClick={() => undoRedo("redo")}>{I.redo}</button>
+        </span>
+        <button className={`btn icon${inspector ? " on" : ""}`} title={inspector ? "Hide the inspector" : "Show the inspector"} aria-pressed={inspector} onClick={() => { setInspector(!inspector); localStorage.setItem("excalideck.editor.inspectorShown", inspector ? "0" : "1"); }}>{I.panel}</button>
+        <button className="btn primary" onClick={() => startPresent(false)} title="Present from this slide (⌘⏎). From the start: ⇧⌘⏎">{I.play} Present</button>
+      </header>
+
+      <Nav rows={rows} thumbs={thumbs} cur={cur} view={view} setView={setView} onOpen={openRow} changed={changedRows} stats={stats} isCurrent={isCurrent} />
+      <Splitter side="left" label="Resize the slide list" width={navShown} setWidth={setNavW} def={NAV.def} min={NAV.min} max={NAV.max} room={room(insp)} />
+
+      <main className="center">
+        {recovery && <div className="banner warn">
+          <span>Work on “{session.deck?.pictures.get(parseRef(recovery.ref)[0])?.title ?? recovery.ref}” from {new Date(recovery.at).toLocaleTimeString()} wasn't saved before the editor closed.</span>
+          <button className="btn sm" onClick={() => restore(recovery)}>Restore it</button>
+          <button className="btn sm ghost" onClick={() => { localStorage.removeItem(STORE(session.name)); setRecovery(null); }}>Discard</button>
+        </div>}
+        {session.error && <div className="banner bad"><span>The deck's files don't read right now (someone may be half-way through editing them), so saving is paused. Your work stays here. <code>{session.error}</code></span></div>}
+        {clash && <div className="banner clash" role="alert">
+          <span><b>Changed in the files while you were editing it.</b> {clash.conflicts.map((x) => x.replace(/ on disk/g, " in the files")).join("; ")}.</span>
+          <button className="btn sm" onClick={() => settle("mine")}>Keep mine</button>
+          <button className="btn sm" onClick={() => settle("theirs")}>Use the file's</button>
+        </div>}
+        <div className="canvas" ref={wrap}>
+          <Excalidraw excalidrawAPI={onApi} initialData={INITIAL} onChange={onChange} UIOptions={UI} />
+          {vs && c?.kind === "slide" && c.step > 1 && showNew && prevIds && vs.els.filter((x) => !x.isDeleted && x.id !== PAGE && !prevIds.has(x.id) && !(x.type === "text" && x.containerId)).map((x) => box(x, 4, "ov-new"))}
+          {vs && flash && vs.els.filter((x) => flash.ids.has(x.id)).map((x) => box(x, 6, "ov-agent", "Changed in the files"))}
+          {e?.readOnly && <div className="ro-banner">
+            <span>{c?.kind === "generated" ? "Made by Excalideck from the agenda board, so it isn't edited here." : ""}</span>
+            {deck?.board && <button className="btn sm" onClick={() => go({ kind: "board" })}>Edit the board</button>}
+          </div>}
+          {nChanged > 0 && c?.kind === "slide" && n > 1 && (
+            <div className="scope-chip" role="group" aria-label="Which steps your change reaches">
+              <span>{nChanged === 1 ? "1 change" : `${nChanged} changes`} on step {c.step}. Show {nChanged === 1 ? "it" : "them"} on:</span>
+              <div className="seg">{scopeOpts.map(([v, l]) => <button key={v} className={sc === v ? "on" : ""} aria-pressed={sc === v} onClick={() => setScope(v)}>{l}</button>)}</div>
+            </div>)}
+        </div>
+        {c?.kind === "slide" && pic && (
+          <div className="steps">
+            {n > 1 ? <>
+              <span className="lbl">Build</span>
+              {Array.from({ length: n }, (_, j) => j + 1).map((j) => (
+                <div key={j} className={`step${j === c.step ? " on" : ""}`}>
+                  <button className="pick" onClick={() => { if (j !== c.step) go({ kind: "slide", slug: c.slug, step: j }); focusCanvas(); }} title={`Step ${j}${entryOf(deck, c.slug, j) < 0 ? " (not shown in the talk)" : ""}`} aria-label={`Step ${j}`} aria-current={j === c.step}>
+                    {thumbs.get(entryOf(deck, c.slug, j)) ? <img src={thumbs.get(entryOf(deck, c.slug, j))} alt="" /> : <span className="ph" />}<span className="no">{j}</span>
+                  </button>
+                  <button className="x" title={`Delete step ${j}`} aria-label={`Delete step ${j}`} onClick={() => removeStep(j)}>{I.close}</button>
+                </div>))}
+              <button className="step add" onClick={newStep} title={`Add a step after step ${c.step}`}>{I.plus}<span>Step</span></button>
+              <div className="sp" />
+              {c.step > 1 && <label className="shownew"><input type="checkbox" checked={showNew} onChange={(ev) => setShowNew(ev.target.checked)} /><span className="sw" />Outline what step {c.step} adds</label>}
+            </> : <>
+              <button className="btn ghost add-build" onClick={newStep}>{I.plus} Add build step</button>
+              <span className="hint">Show this slide in steps. Each step keeps only what it adds or changes.</span>
+            </>}
+          </div>)}
+      </main>
+
+      {inspector && <Splitter side="right" label="Resize the inspector" width={insp} setWidth={setInspW} def={INSP.def} min={INSP.min} max={INSP.max} room={room(navShown)} />}
+      {inspector && (
+        <aside className="insp" aria-label="Inspector">
+          <div className="tabs insp-tabs" role="tablist"><button role="tab" aria-selected="true" className="on">Style</button></div>
+          {styleable ? <div className="style-slot" ref={slotRef} />
+            : <div className="pane"><p className="hint">{e?.readOnly ? "This slide is made for you, so there's nothing to style here." : "Select something on the slide, or pick a drawing tool, to set its colour, stroke and text."}</p>
+                {e && !e.readOnly && <SaveNote status={status} />}</div>}
+        </aside>)}
+
+      {present && <Present frame={present.frame} onEnd={endPresent} />}
+    </div>
+  );
+
+  async function restore(rec) {
+    setRecovery(null);
+    const [slug, step] = parseRef(rec.ref);
+    if (!session.deck.pictures.has(slug) && rec.ref !== session.deck.board?.slug) { say("That slide isn't in the deck any more, so its unsaved work can't go back", null, "bad"); return; }
+    await go(rec.ref === session.deck.board?.slug ? { kind: "board" } : { kind: "slide", slug, step });
+    setTimeout(() => {
+      const a = api.current; if (!a || !ed.current) return;
+      a.updateScene({ elements: [page(...ed.current.size, session.deck.background), ...rec.canvas], captureUpdate: NEVER });
+      Object.assign(ed.current, { lastOpened: rec.opened, external: true, dirty: true });
+      save();
+    }, 120);
+  }
+}
+
+function Status({ status }) {
+  const t = { saved: "Saved", saving: "Saving…", pending: "Unsaved changes", error: "Not saved", clash: "Not saved", paused: "Not saved" }[status.kind];
+  return <span className={`saved s-${status.kind}`} title={status.text || (status.kind === "saved" ? "Everything you see is in the deck's files" : "")} role="status">{t}</span>;
+}
+function SaveNote({ status }) {
+  if (status.kind === "saved" || status.kind === "saving" || status.kind === "pending") return null;
+  return <p className="hint bad">{status.text}</p>;
+}
+
+function Present({ frame, onEnd }) {
+  const ref = useRef(), [hint, setHint] = useState(true), done = useRef(false);
+  const end = () => { if (done.current) return; done.current = true; onEnd(ref.current?.contentWindow?.__deck?.idx ?? frame - 1); };
+  useEffect(() => { const t = setTimeout(() => setHint(false), 2600); return () => clearTimeout(t); }, []);
+  const onLoad = () => {
+    const w = ref.current.contentWindow;
+    w.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopImmediatePropagation(); end(); } }, true);
+    document.activeElement?.blur(); ref.current.focus(); w.focus(); // the player needs the keys, not whatever had them
+  };
+  useEffect(() => { const on = (e) => { if (e.key === "Escape") end(); }; addEventListener("keydown", on); return () => removeEventListener("keydown", on); }, []);
+  return (
+    <div className="present">
+      <iframe ref={ref} src={`/player/index.html?file=${encodeURIComponent("/deck.excalidraw")}&frame=${frame}`} onLoad={onLoad} title="Presenting" />
+      <div className={`present-hint${hint ? "" : " gone"}`}>Presenting. <kbd>Esc</kbd> goes back to editing where you stopped.</div>
+    </div>
+  );
+}

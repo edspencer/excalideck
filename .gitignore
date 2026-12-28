@@ -3,3 +3,4 @@ node_modules/
 .excalideck-rec/
 *.webm
 .DS_Store
+editor/dist/

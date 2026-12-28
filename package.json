@@ -18,6 +18,7 @@
     "lib",
     "src",
     "player",
+    "editor/dist",
     "library",
     "skills",
     "examples",
@@ -30,7 +31,9 @@
     "check:example": "node bin/excalideck check examples/snapline/snapline.excalidraw && node bin/excalideck check examples/board/board.excalidraw && node bin/excalideck check examples/snapline-board/snapline-board.excalidraw",
     "conformance": "cli-conformance",
     "changeset": "changeset",
-    "changeset:version": "changeset version && node scripts/sync-plugin-version.mjs && npm install --package-lock-only --ignore-scripts"
+    "changeset:version": "changeset version && node scripts/sync-plugin-version.mjs && npm install --package-lock-only --ignore-scripts",
+    "build:editor": "vite build --config editor/vite.config.js",
+    "prepack": "npm run build:editor"
   },
   "keywords": [
     "excalidraw",
@@ -58,6 +61,11 @@
   "devDependencies": {
     "@changesets/changelog-github": "^2.0.0",
     "@changesets/cli": "^3.1.0",
-    "@edspencer/cli-conformance": "^0.2.1"
+    "@edspencer/cli-conformance": "^0.2.1",
+    "@excalidraw/excalidraw": "0.18.1",
+    "@vitejs/plugin-react": "4.7.0",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "vite": "6.4.1"
   }
 }

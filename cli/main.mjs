@@ -17,13 +17,15 @@ import { readDeck, writeDeck } from "../src/deck/node.js";
 import { toExcalidrawScene } from "../src/deck/compile.js";
 import { setPrecision } from "../src/deck/format.js";
 import { openBrowser, serveDeck } from "./serve.mjs";
+import { createEditor, EDITOR_DIST } from "./edit.mjs";
 import { addEntry, configFile, listLibrary, readConfig, removeEntry, writeConfig } from "./library.mjs";
 import { DEFAULT_PORT, EXAMPLE_DECK, home, NAME, ROOT, VERSION } from "./paths.mjs";
 
 /** The command names, which win over a deck file of the same name (SPEC §1): that file is given as ./check. */
-const COMMANDS = ["serve", "library", "add", "remove", "decks", "new", "build", "dev", "check", "render", "record", "convert", "export", "busy", "doctor", "help"];
+const COMMANDS = ["serve", "edit", "library", "add", "remove", "decks", "new", "build", "dev", "check", "render", "record", "convert", "export", "busy", "doctor", "help"];
 
 const USAGE = `Usage: excalideck [serve] [deck.excalidraw] [--port <n>] [-o] [-q]
+       excalideck edit <deck folder|deck.excalidraw> [--port <n>] [-o] [-q]
        excalideck library [folder…] [--port <n>] [-o] [-q]
        excalideck add <folder|deck> [--name <name>] · remove <name|path> · decks [--json]
        excalideck new <name> · build <talk.mjs> · dev <talk.mjs|deck.excalidraw>
@@ -44,6 +46,8 @@ Usage: excalideck [serve] [deck.excalidraw] [options]
                     is \`excalideck serve deck.excalidraw\`. With no deck, the one .excalidraw file here; with
                     none here, the bundled example. The page reloads when the file changes. A deck named like a
                     command (check, render, …) is given as ./check.
+  edit <deck>       the slide editor, in the browser: one slide at a time in Excalidraw, saved to the deck folder as
+                    you go. Given an .excalidraw file, it offers to convert it into a folder beside it first.
   library           every deck in your library, with a picker down the right. The library is the folders and
                     decks in ~/.excalideck/config.json; \`library <folder>…\` shows those folders instead.
   add <path>        put a folder (every .excalidraw under it) or one deck in the library. --name to name it.
@@ -73,6 +77,20 @@ It listens on 127.0.0.1 only, and reads the deck from disk: nothing is uploaded 
 `;
 
 const SERVE_USAGE = `Usage: excalideck [serve] [deck.excalidraw] [--port <n>] [-o|--open] [-q|--quiet]
+`;
+const EDIT_USAGE = `Usage: excalideck edit <deck folder|deck.excalidraw> [--port <n>] [-o|--open] [-q|--quiet]
+`;
+const EDIT_HELP = `excalideck edit: edit a deck folder in the browser.
+
+${EDIT_USAGE}
+  --port <n>        the port to listen on (default ${DEFAULT_PORT})
+  -o, --open        open it in the browser
+  -q, --quiet       print only the first line, \`excalideck <version>: <url>\`
+
+One slide at a time in Excalidraw, with the slide list on the left and the style panel on the right. Every change
+is saved into the deck's text files as you make it, and a change made to the files by anyone else (an agent, git,
+another editor) shows up in place. An .excalidraw file is converted into a new folder beside it, keeping every
+number and every shape's wobble; the .excalidraw file itself is never changed.
 `;
 const LIBRARY_USAGE = `Usage: excalideck library [folder…] [--port <n>] [-o|--open] [-q|--quiet]
 `;
@@ -164,6 +182,7 @@ slide has an error, so it can gate a build.
 /** Which flags each command takes. A flag on a command that can't act on it is a usage error (SPEC §1). */
 const FLAGS = {
   serve: { port: "number", open: "bool", quiet: "bool" },
+  edit: { port: "number", open: "bool", quiet: "bool" },
   library: { port: "number", open: "bool", quiet: "bool" },
   add: { name: "string" },
   remove: {},
@@ -327,6 +346,19 @@ async function cmdServe(args) {
       note: "No deck here, so this is the bundled example. `excalideck new my-talk` starts your own.",
     } : {}),
   });
+}
+
+async function cmdEdit(args) {
+  const parsed = parseFlags(args, "edit");
+  if (parsed === "help") { out.say(EDIT_HELP.trimEnd()); return EXIT.OK; }
+  const target = resolveDeck(only(parsed.positionals, "deck", "edit"));
+  if (!existsSync(join(EDITOR_DIST(ROOT), "index.html"))) {
+    out.error("the editor isn't built in this copy of excalideck: run `npm run build:editor` (it's built for you in the npm package)");
+    return EXIT.FAILED;
+  }
+  const editor = createEditor({ start: target, version: VERSION, log: (m) => process.stderr.write(`${NAME}: ${m}\n`) });
+  return serveDeck({ deckFile: undefined, editor, label: ((r) => (!r ? "." : r.startsWith("..") ? target : r))(relative(process.cwd(), target)), port: parsed.values.port ?? DEFAULT_PORT,
+    open: parsed.values.open === true, quiet: parsed.values.quiet === true, out });
 }
 
 async function cmdLibrary(args) {
@@ -497,7 +529,7 @@ function cmdDoctor(args) {
 
 // ── dispatch ──────────────────────────────────────────────────────────────────
 
-const USAGES = { serve: SERVE_USAGE, library: LIBRARY_USAGE, add: ADD_USAGE, remove: REMOVE_USAGE, decks: DECKS_USAGE, new: NEW_USAGE, build: BUILD_USAGE, dev: DEV_USAGE, check: CHECK_USAGE,
+const USAGES = { serve: SERVE_USAGE, edit: EDIT_USAGE, library: LIBRARY_USAGE, add: ADD_USAGE, remove: REMOVE_USAGE, decks: DECKS_USAGE, new: NEW_USAGE, build: BUILD_USAGE, dev: DEV_USAGE, check: CHECK_USAGE,
   render: RENDER_USAGE, record: RECORD_USAGE, convert: CONVERT_USAGE, export: EXPORT_USAGE, busy: BUSY_USAGE, doctor: DOCTOR_USAGE };
 
 async function main(argv) {
@@ -508,6 +540,7 @@ async function main(argv) {
   const args = command === "serve" && first !== "serve" ? argv : argv.slice(1);
   usage = USAGES[command] ?? USAGE;
   switch (command) {
+    case "edit": return cmdEdit(args);
     case "library": return cmdLibrary(args);
     case "add": return cmdAdd(args);
     case "remove": return cmdRemove(args);

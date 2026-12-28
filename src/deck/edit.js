@@ -17,6 +17,7 @@ import { compareSlide } from "./convert.js";
 
 export const SLIDE_FRAME = "excalideck-slide";
 const clone = (x) => structuredClone(x);
+const READABLE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 /** Where a compiled slide lives in the deck: { kind: "picture"|"board"|"agenda", slug, step }. */
 function locate(deck, ref) {
@@ -111,7 +112,7 @@ function writeInto(el, f, styles) {
   if (el.kind === "text" && el.w != null) { const R = resolve(el, styles), [w, h] = textSize(el.text, R.fs, R.font, R.lh); if (Math.abs(r2(w) - el.w) < 0.005 && Math.abs(r2(h) - el.h) < 0.005) { delete el.w; delete el.h; } }
 }
 /** Changes as override tokens for a `use` line: part.key=value. */
-function overrideTokens(f) {
+export function overrideTokens(f) {
   const t = [];
   if (f.text !== undefined) t.push(`text=${JSON.stringify(f.text)}`);
   if (f.x !== undefined) t.push(`x=${r2(f.x)}`, `y=${r2(f.y)}`);
@@ -126,7 +127,7 @@ function overrideTokens(f) {
  * changed both there and in the editor stops the save. Returns { deck, report } with a new deck; the old one is untouched.
  * report: { changed: [[id, keys]], added, removed, conflicts, renamed }.
  */
-export function saveSlide(deck, opened, savedElements, { current } = {}) {
+export function saveSlide(deck, opened, savedElements, { current, prefer } = {}) {
   const ref = opened.ref, loc = locate(deck, ref);
   if (loc.kind === "agenda") throw new Error("agenda slides are made from the board: open the board instead");
   const base = fromScene(opened.elements), saved = fromScene(savedElements);
@@ -141,15 +142,36 @@ export function saveSlide(deck, opened, savedElements, { current } = {}) {
       const b = baseById.get(e.id), n = now.get(e.id); if (!b) continue;
       if (!n) { if (!isEmpty(changes(b, e))) report.conflicts.push(`${e.id}: deleted on disk, changed here`); continue; }
       const mine = changes(b, e), theirs = changes(b, n);
+      if (prefer) continue; // a clash someone has already decided: see below
       const both = [...Object.keys(mine.p).filter((k) => k in theirs.p && !same(mine.p[k], theirs.p[k])),
         ...["text", "x", "w"].filter((k) => mine[k] !== undefined && theirs[k] !== undefined && !same(mine[k], theirs[k]))];
       if (both.length) report.conflicts.push(`${e.id}: ${both.join(", ")} changed both on disk and here`);
     }
-    for (const b of base) if (!savedIds.has(b.id) && now.has(b.id) && !isEmpty(changes(b, now.get(b.id)))) report.conflicts.push(`${b.id}: deleted here, changed on disk`);
+    for (const b of base) if (!savedIds.has(b.id) && now.has(b.id) && !isEmpty(changes(b, now.get(b.id)))) {
+      if (!prefer) report.conflicts.push(`${b.id}: deleted here, changed on disk`);
+      else if (prefer === "theirs") { saved.splice(Math.min(saved.length, base.indexOf(b)), 0, clone(now.get(b.id))); savedIds.add(b.id); }
+    }
     if (report.conflicts.length) return { deck: current, report, saved: false };
     // what the slide should come out as: this edit, plus whatever else changed on disk
+    // prefer: how to settle a property changed both on disk and here. "mine" keeps this edit's value, "theirs" the
+    // disk's. An element deleted on disk and changed here goes with it ("theirs") or comes back ("mine").
+    const gone = (e) => baseById.has(e.id) && !now.has(e.id);
+    if (prefer === "theirs") for (let i = saved.length - 1; i >= 0; i--) if (gone(saved[i])) { savedIds.delete(saved[i].id); saved.splice(i, 1); }
+    if (prefer === "mine") for (const e of saved) if (gone(e)) baseById.delete(e.id); // back as a new element
+    if (prefer === "theirs") for (const e of saved) { const b = baseById.get(e.id), n = now.get(e.id); if (b && n) writeInto(e, changes(b, n), current.styles); }
     expected = clone(saved).filter((e) => !baseById.has(e.id) || now.has(e.id) || !isEmpty(changes(baseById.get(e.id), e)));
-    for (const e of expected) { const b = baseById.get(e.id), n = now.get(e.id); if (b && n) writeInto(e, changes(b, n), current.styles); }
+    for (const e of expected) {
+      const b = baseById.get(e.id), n = now.get(e.id); if (!b || !n) continue;
+      const theirs = changes(b, n);
+      if (prefer === "mine") {
+        const mine = changes(b, e);
+        for (const k of Object.keys(mine.p)) delete theirs.p[k];
+        for (const k of ["text", "extras", "lextras"]) if (mine[k] !== undefined) delete theirs[k];
+        if (mine.x !== undefined) { delete theirs.x; delete theirs.y; }
+        if (mine.w !== undefined) { delete theirs.w; delete theirs.h; }
+      }
+      writeInto(e, theirs, current.styles);
+    }
     nowList.forEach((n, k) => {
       if (baseById.has(n.id)) return;
       const at = k ? expected.findIndex((e) => e.id === nowList[k - 1].id) + 1 : 0;
@@ -166,7 +188,8 @@ export function saveSlide(deck, opened, savedElements, { current } = {}) {
   const used = new Set(allIds(d, pic));
   const ren = (id) => report.renamed[id] ?? id;
   for (const e of saved) if (!baseById.has(e.id) && !origin[e.id]) {
-    const nid = uniq(slug(e.text ?? (e.kind === "text" ? "" : "")) || e.kind, used);
+    // an id that's already readable (an element saved once and renamed, or pasted from another slide) is kept
+    const nid = READABLE.test(e.id) && !used.has(e.id) ? (used.add(e.id), e.id) : uniq(slug(e.text ?? (e.kind === "text" ? "" : "")) || e.kind, used);
     report.renamed[e.id] = nid;
   }
   for (const e of expected === saved ? saved : [...saved, ...expected]) {
@@ -233,13 +256,13 @@ export function saveSlide(deck, opened, savedElements, { current } = {}) {
   return { deck: d, report, saved: true };
 }
 
-function cloneDeck(deck) {
+export function cloneDeck(deck) {
   const d = { ...deck };
   d.styles = new Map([...deck.styles].map(([k, v]) => [k, clone(v)]));
   d.components = new Map([...deck.components].map(([k, v]) => [k, clone(v)]));
   d.pictures = new Map([...deck.pictures].map(([k, v]) => [k, clone(v)]));
   d.board = deck.board ? clone(deck.board) : null;
-  d.order = clone(deck.order); d.seeds = deck.seeds; d.images = deck.images; d._memo = new Map();
+  d.order = clone(deck.order); d.seeds = new Map([...deck.seeds].map(([k, v]) => [k, new Map(v)])); d.images = deck.images; d._memo = new Map();
   return d;
 }
 function allIds(d, pic) {
