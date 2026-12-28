@@ -75,10 +75,25 @@ export function computeSave({ base, opened, canvas, scope, current, prefer }) {
 export function filesToWrite({ disk, baseText, basePrint, outPrint }) {
   const out = {};
   for (const p of new Set([...Object.keys(basePrint), ...Object.keys(outPrint)])) {
-    const want = outPrint[p] === basePrint[p] ? (baseText[p] ?? null) : (outPrint[p] ?? null);
+    const want = outPrint[p] === basePrint[p] ? (baseText[p] ?? null) : keepLines(outPrint[p] ?? null, baseText[p], basePrint[p]);
     if ((disk[p] ?? null) !== want) out[p] = want;
   }
   return out;
+}
+
+/**
+ * A changed file keeps the lines it didn't change as they were written (spacing, number style), not as the printer
+ * would write them: where the file printed line for line, each line it printed differently maps back to the original.
+ */
+function keepLines(text, was, wasPrint) {
+  if (text == null || was == null || wasPrint == null) return text;
+  const a = was.split("\n"), b = wasPrint.split("\n");
+  if (a.length !== b.length) return text;
+  const back = new Map();
+  const word = (l) => l.trim().split(/\s+/)[0];
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i] && word(a[i]) === word(b[i])) { if (back.has(b[i]) && back.get(b[i]) !== a[i]) back.set(b[i], null); else back.set(b[i], a[i]); }
+  if (!back.size) return text;
+  return text.split("\n").map((l) => back.get(l) ?? l).join("\n");
 }
 
 /** The ids of elements that differ between two openings of the same slide: for outlining what someone else changed. */
