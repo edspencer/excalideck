@@ -16,6 +16,7 @@ import { explainAll } from "./words.js";
 import { Animate } from "./Animate.jsx";
 import { drawThumbs } from "./thumbs.js";
 import { asImage, newPictures } from "./pictures.js";
+import { download, exportZip } from "../../src/store/transfer.js";
 import { Nav, Menu, VIEWS } from "./Nav.jsx";
 import { Splitter, useWidth, useWindowWidth, CANVAS_MIN } from "./Splitter.jsx";
 import { I } from "./icons.jsx";
@@ -31,6 +32,7 @@ const versum = (els) => els.reduce((s, e) => s + e.version, els.length * 1e6);
 const busyCanvas = (as) => !!(as.editingTextElement || as.newElement || as.multiElement || as.resizingElement || as.selectionElement || as.isResizing || as.isRotating);
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 const STORE = (key) => `excalideck.unsaved.${key}`;
+const REMIND = 100; // changes since a deck in the browser was last exported before the editor says so
 const DECK = new URLSearchParams(location.search).get("deck") ?? ""; // the deck's id in the library
 const LIBRARY = `/library/?deck=${encodeURIComponent(DECK)}`;
 
@@ -59,6 +61,7 @@ export default function App({ store }) {
   const [vs, setVs] = useState(null); // what the canvas shows: for overlays
   const [present, setPresent] = useState(null);
   const [recovery, setRecovery] = useState(null);
+  const [backup, setBackup] = useState("idle"); // the reminder to export a deck that's only in this browser: idle | busy | later
   const [showNew, setShowNew] = useState(true);
   const [menu, setMenu] = useState(null); // { x, y, row }
   const [renaming, setRenaming] = useState(null); // a row id
@@ -106,6 +109,12 @@ export default function App({ store }) {
     setPhase("loading");
     try { location.replace(`/editor/?deck=${encodeURIComponent(await store.convert(DECK))}`); } // the new folder has an id of its own
     catch (e) { setPhase("convert"); setOffer((o) => ({ ...o, error: e.message })); }
+  }
+  async function exportCopy() {
+    setBackup("busy");
+    try { await flush(); const name = await download(exportZip(store, [{ id: DECK, name: session.name }])); session.unexported = 0; say(`Exported ${name}`); }
+    catch (e) { say(`Couldn't export it: ${e.message}`, null, "bad"); }
+    setBackup("idle");
   }
   /** Back to the library, saving first. What can't be saved is asked about by the browser as the page goes. */
   async function toLibrary(ev) {
@@ -306,7 +315,7 @@ export default function App({ store }) {
     // which slides changed: mark them in the list
     const touched = new Set(ev.paths.filter((p) => p.startsWith("slides/")).map((p) => p.slice(7, -4)));
     setChangedRows((s) => { const n = new Set(s); for (const r of outline(d, null)) if (r.kind === "slide" && r.strip.some((m) => touched.has(m.slug)) && !(c?.kind === "slide" && r.strip.some((m) => m.slug === c.slug))) n.add(r.id); return n; });
-    say(`Changed in the files: ${ev.paths.length > 3 ? plural(ev.paths.length, "file") : ev.paths.join(", ")}`, null, "agent");
+    say(`${store.kind === "browser" ? "Changed in another tab" : "Changed in the files"}: ${ev.paths.length > 3 ? plural(ev.paths.length, "file") : ev.paths.join(", ")}`, null, "agent");
     if (!c) return;
     // is the open slide still there?
     if (c.kind === "slide" && (!d.pictures.has(c.slug) || c.step > d.pictures.get(c.slug).steps.length + 1)) {
@@ -832,6 +841,11 @@ export default function App({ store }) {
       <Splitter side="left" label="Resize the slide list" width={navShown} setWidth={setNavW} def={NAV.def} min={NAV.min} max={NAV.max} room={room(insp)} />
 
       <main className="center">
+        {session.unexported >= REMIND && backup !== "later" && <div className="banner warn">
+          <span>This deck is only in this browser. It has {session.unexported} changes that aren't in any copy you've exported.</span>
+          <button className="btn sm" disabled={backup === "busy"} onClick={exportCopy}>Export a copy</button>
+          <button className="btn sm ghost" onClick={() => setBackup("later")}>Not now</button>
+        </div>}
         {recovery && <div className="banner warn">
           <span>Work on “{session.deck?.pictures.get(parseRef(recovery.ref)[0])?.title ?? recovery.ref}” from {new Date(recovery.at).toLocaleTimeString()} wasn't saved before the editor closed.</span>
           <button className="btn sm" onClick={() => restore(recovery)}>Restore it</button>
@@ -967,7 +981,7 @@ function Present({ frame, onEnd }) {
   useEffect(() => { const on = (e) => { if (e.key === "Escape") end(); }; addEventListener("keydown", on); return () => removeEventListener("keydown", on); }, []);
   return (
     <div className="present">
-      <iframe ref={ref} src={`/player/index.html?deck=${encodeURIComponent(DECK)}&frame=${frame}`} onLoad={onLoad} title="Presenting" />
+      <iframe ref={ref} src={`/player/?deck=${encodeURIComponent(DECK)}&frame=${frame}`} onLoad={onLoad} title="Presenting" />
       <div className={`present-hint${hint ? "" : " gone"}`}>Presenting. <kbd>Esc</kbd> goes back to editing where you stopped.</div>
     </div>
   );

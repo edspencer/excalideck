@@ -4,3 +4,4 @@ node_modules/
 *.webm
 .DS_Store
 editor/dist/
+hosted/dist/

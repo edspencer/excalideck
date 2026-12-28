@@ -21,6 +21,8 @@ skills/         the Claude Code skill (SKILL.md + api.md), the main way people u
 examples/       snapline/build.mjs → snapline.excalidraw (the demo, a template, and `serve`'s fallback);
                 board/build.mjs → board.excalidraw (the topic-board demo);
                 snapline-board/build.mjs (Snapline as a five-section talk with a board)
+hosted/         the hosted version: the same pages as static files, with decks in the visitor's browser. Built into
+                hosted/dist by `npm run build:hosted` (scripts/build-hosted.mjs); hosted/README.md
 website/        the docs site, excalideck.edspencer.net (Astro + Starlight, its own package; website/README.md)
 brand/          the mark, favicons and social cards, all made by brand/generate.mjs (brand/README.md)
 ```

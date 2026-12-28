@@ -34,7 +34,7 @@ export function PlayerView({ scene, sig, frame = 0, live = false, onWin, classNa
   return (
     <div className={`pv ${className}`}>
       {layers.map((l) => <iframe key={l.id} title="agenda" tabIndex={-1} className={l.ready ? "on" : ""} onLoad={(e) => loaded(l.id, e.currentTarget)}
-        src={`/player/index.html?${live ? "" : "static&"}nohud&file=${encodeURIComponent(l.url)}&frame=${frame + 1}`} />)}
+        src={`/player/?${live ? "" : "static&"}nohud&file=${encodeURIComponent(l.url)}&frame=${frame + 1}`} />)}
     </div>
   );
 }

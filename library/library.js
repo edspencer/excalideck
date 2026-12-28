@@ -9,7 +9,7 @@
 // slide editor, /editor/?deck=<id>: the same app, another page. All three find decks through a store (src/store/).
 import { outline } from "../src/scene.js";
 import { openStore } from "../src/store/index.js";
-import { exportExcalidraw, exportZip, importFile } from "../src/store/transfer.js";
+import { download, exportExcalidraw, exportZip, importFile } from "../src/store/transfer.js";
 
 const store = await openStore();
 
@@ -52,15 +52,60 @@ function actions(d) {
   return [
     d.folder && ["Export as .zip", "The whole deck, as a folder of files", () => save(exportZip(store, [d]))],
     ["Export as .excalidraw", "One file, to open in Excalidraw", () => save(exportExcalidraw(store, d))],
+    store.can.rename && ["Rename…", "", () => rename(d)],
+    store.can.remove && ["Delete…", "", () => remove(d)],
   ].filter(Boolean);
 }
+/** A question in a dialog. Resolves to true, or to what was typed if there's an `input` to start from; null if not. */
+function ask({ title, text = "", input, ok, danger }) {
+  const d = $("#ask"), field = d.querySelector("input"), yes = d.querySelector("[value=yes]");
+  d.querySelector("h2").textContent = title; d.querySelector("p").textContent = text;
+  field.hidden = input === undefined; field.required = !field.hidden; field.value = input ?? "";
+  yes.textContent = ok; yes.classList.toggle("danger", !!danger);
+  d.returnValue = "";
+  d.showModal();
+  if (input !== undefined) field.select();
+  return new Promise((done) => { d.onclose = () => done(d.returnValue !== "yes" ? null : input === undefined ? true : field.value.trim() || null); });
+}
+/** Do something to the store, then show it; or say why it didn't work. */
+async function change(fn) { try { const r = await fn(); await load(); return r; } catch (err) { say(err.message, true); } }
+async function rename(d) {
+  const name = await ask({ title: "Rename the deck", input: d.name, ok: "Rename" });
+  if (name && name !== d.name) { await change(() => store.rename(d.id, name)); titles(d.id); }
+}
+async function remove(d) {
+  const kept = !d.exported ? "It has never been exported, so there's no other copy." : d.unexported ? `Your last export, ${ago(d.exported)}, is missing ${changes(d.unexported)}.` : `You exported it ${ago(d.exported)}.`;
+  if (!(await ask({ title: `Delete “${d.name}”?`, text: `It's only in this browser, and deleting it can't be undone. ${kept}`, ok: "Delete", danger: true }))) return;
+  await change(() => store.remove(d.id));
+  if (current === d.id && !deckOf(d.id)) { history.replaceState(null, "", location.pathname); nothing(); }
+}
+async function create() {
+  const name = await ask({ title: "New deck", input: "My deck", ok: "Create" });
+  const id = name && (await change(() => store.create({ name })));
+  if (id) location.href = editorUrl(id);
+}
+async function example() {
+  try { await bringIn([new File([await (await fetch("/examples/snapline/snapline.excalidraw")).blob()], "Example.excalidraw")]); }
+  catch (err) { say(`Couldn't open the example: ${err.message}`, true); }
+}
+const changes = (n) => `${n} change${n === 1 ? "" : "s"}`;
+function ago(t) {
+  const m = Math.floor((Date.now() - t) / 60000), of = (n, w) => `${n} ${w}${n === 1 ? "" : "s"} ago`;
+  return m < 1 ? "just now" : m < 60 ? of(m, "minute") : m < 1440 ? of(Math.floor(m / 60), "hour") : of(Math.floor(m / 1440), "day");
+}
+/** For a deck that's only in this browser: when it was last exported. Stronger once there's a lot to lose. */
+function backup() {
+  const d = store.kind === "browser" && deckOf(current), el = $("#backup");
+  el.hidden = !d;
+  if (!d) return;
+  el.classList.toggle("due", d.unexported >= 100);
+  el.querySelector("span").textContent = `Only in this browser. ${!d.exported ? "Not exported yet." : d.unexported ? `Exported ${ago(d.exported)}, ${changes(d.unexported)} since.` : `Exported ${ago(d.exported)}.`}`;
+}
+
 async function save(exporting) {
   try {
-    const { name, blob, done } = await exporting, a = document.createElement("a");
-    a.href = URL.createObjectURL(blob); a.download = name;
-    document.body.append(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-    await done?.(); await load();
+    const name = await download(exporting);
+    await load();
     say(`Exported ${name}`);
   } catch (err) { say(`Couldn't export it: ${err.message}`, true); }
 }
@@ -71,7 +116,7 @@ function menu(open) {
   if (!d) return;
   m.replaceChildren(...actions(d).map(([label, about, run]) => {
     const x = document.createElement("button"), s = document.createElement("small");
-    x.setAttribute("role", "menuitem"); s.textContent = about; x.append(label, s);
+    x.setAttribute("role", "menuitem"); s.textContent = about; x.append(label, ...(about ? [s] : []));
     x.onclick = () => { menu(false); run(); };
     return x;
   }));
@@ -108,7 +153,9 @@ function takeDrops(win) {
   on("drop", (e) => { document.body.classList.remove("dropping"); bringIn([...e.dataTransfer.files]); });
 }
 if (store.can.create) {
-  $("#import").hidden = false;
+  $("#import").hidden = $("#new").hidden = false;
+  $("#new").onclick = create;
+  $("#backup button").onclick = () => { const d = deckOf(current); if (d) save(exportZip(store, [d])); };
   $("#import").onclick = () => $("#file").click();
   $("#file").onchange = async (e) => { const files = [...e.target.files]; e.target.value = ""; await bringIn(files); };
   takeDrops(window);
@@ -302,12 +349,18 @@ addEventListener("message", (e) => {
 // ── the stage ─────────────────────────────────────────────────────────────────
 
 let frame;
+function titles(id) {
+  const d = deckOf(id);
+  document.title = d ? `${d.name} · excalideck` : "excalideck library";
+  $("#deck span").textContent = d?.name ?? id.split("/").pop().replace(/\.(excalidraw|deck)$/, "");
+}
+/** No deck chosen: the list is all there is. */
+function nothing() { current = null; frame?.remove(); frame = null; deck = null; emptyState({ groups }); render(); }
 function show(id, push) {
   current = id;
   if (push) history.pushState(null, "", `?deck=${encodeURIComponent(id)}`);
   const d = deckOf(id);
-  document.title = d ? `${d.name} · excalideck` : "excalideck library";
-  $("#deck span").textContent = d?.name ?? id.split("/").pop().replace(/\.(excalidraw|deck)$/, "");
+  titles(id); backup();
   $("#present").disabled = $("#more").disabled = !id;
   $("#edit").href = editorUrl(id);
   $("#empty").hidden = true;
@@ -328,6 +381,17 @@ function emptyState(doc) {
   const el = $("#empty");
   el.hidden = false;
   const none = !doc.groups.length;
+  if (store.kind === "browser" && none && !doc.error) {
+    el.innerHTML = `<div class="start"><h1>Slide decks where the diagram moves</h1>
+      <p>Draw slides in Excalidraw. Shapes that are on two slides move from one to the other when you present.</p>
+      <p class="acts"><button class="btn primary" data-do="new">New deck</button><button class="btn" data-do="import">Import a deck</button><button class="btn" data-do="example">Open the example</button></p>
+      <p class="fine">Decks are kept in this browser and sent nowhere. Clearing the browser's data deletes them, and Safari may
+      delete them if you don't come back for a week. Export a copy of anything you'd miss.</p></div>`;
+    for (const [what, run] of Object.entries({ new: create, import: () => $("#file").click(), example })) el.querySelector(`[data-do=${what}]`).onclick = run;
+    picking(true);
+    return;
+  }
+  if (doc.error) { el.innerHTML = `<div><h1>Couldn't read the library</h1><p>${esc(doc.error)}</p></div>`; picking(true); setOpen(true); return; }
   el.innerHTML = none ? `<div><h1>No decks yet</h1>
       <p>The library lists the folders and decks in <code>${esc(doc.config ?? "~/.excalideck/config.json")}</code>.</p>
       <pre>excalideck add ~/code/diagrams          # every deck under it
@@ -339,7 +403,7 @@ excalideck add "~/talks/Intro.excalidraw"  # one deck</pre></div>`
 
 addEventListener("popstate", () => {
   const id = new URLSearchParams(location.search).get("deck");
-  if (id) show(id, false); else { current = null; frame?.remove(); frame = null; deck = null; emptyState({ groups }); render(); }
+  if (id) show(id, false); else nothing();
 });
 
 // Keys: \ shows or hides the sidebar, / finds a deck, ⌥1–⌥4 switch the overview's view. The player forwards the
@@ -366,11 +430,16 @@ async function load() {
     $("#warn").textContent = "";
   } catch (err) {
     $("#warn").textContent = `Couldn't read the library: ${err.message}`;
-    doc = { groups, config: null };
+    doc = { groups, config: null, error: err.message };
   }
   groups = doc.groups;
   const n = groups.reduce((s, g) => s + g.decks.length, 0);
-  $("#foot").innerHTML = `${n} deck${n === 1 ? "" : "s"} · ${doc.config ? `<code>${esc(tilde(doc.config))}</code>` : "folders from the command line"}`;
+  const count = `${n} deck${n === 1 ? "" : "s"}`;
+  if (store.kind === "browser") {
+    if (!$("#foot button")) { $("#foot").innerHTML = `<span class="stats"></span><button class="btn">Export all</button>`; $("#foot button").onclick = () => save(exportZip(store, groups.flatMap((g) => g.decks))); }
+    $("#foot .stats").textContent = `${count}, only in this browser`; $("#foot button").disabled = !n;
+    backup();
+  } else $("#foot").innerHTML = `${count} · ${doc.config ? `<code>${esc(tilde(doc.config))}</code>` : "folders from the command line"}`;
   if (document.body.classList.contains("picking")) render();
   return doc;
 }

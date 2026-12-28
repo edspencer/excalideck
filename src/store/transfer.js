@@ -9,6 +9,16 @@ import { unzip, zip } from "./zip.js";
 /** A deck's name as a file name, on any system. */
 export const fileName = (name) => name.replace(/\.(deck|excalidraw)$/i, "").replace(/[\u0000-\u001f<>:"/\\|?*]+/g, "-").replace(/^[\s.-]+|[\s.-]+$/g, "").slice(0, 80) || "deck";
 
+/** Save what an export resolves to as a download, and note that it was. Resolves to the file's name. */
+export async function download(exporting) {
+  const { name, blob, done } = await exporting, a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  await done?.();
+  return name;
+}
+
 /** Everything in a deck folder, under `top`/, and what was read. */
 async function folder(store, id, top) {
   const doc = await store.read(id);

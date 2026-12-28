@@ -19,7 +19,7 @@ export class Session {
   async load() {
     const doc = await this.store.read(this.id);
     if (doc.convert) return { convert: doc.convert };
-    this.name = doc.name; this.key = doc.key;
+    this.name = doc.name; this.key = doc.key; this.unexported = doc.unexported ?? 0;
     this.take(doc.files);
     await this.loadImages(doc.images);
     this.parse();
@@ -90,6 +90,7 @@ export class Session {
     try {
       res = await this.store.write(this.id, writes);
       if (res.ok) {
+        if (this.store.exported) this.unexported++;
         for (const p of paths) {
           if (changes[p] == null) { delete this.texts[p]; delete this.hashes[p]; }
           else { this.texts[p] = changes[p]; this.hashes[p] = res.files[p]; }
