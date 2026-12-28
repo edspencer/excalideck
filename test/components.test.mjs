@@ -237,3 +237,17 @@ test("a part of a component inside a component: changing it on a slide is an ove
   assert.match(text(r.deck)["slides/flow.exd"], /^use panel p 100,100 right\.body\.fill=#ffc9c9$/m);
   assert.deepEqual(changedFiles(d, r.deck), ["slides/flow.exd"]);
 });
+
+test("find repeats keeps each shape's own morph key", () => {
+  const src = files({
+    "deck.exd": "\nexcalideck 1\nsize 1600x900\nbackground #ffffff\n\none\ntwo\nthree\n",
+    "slides/one.exd": "\nslide \"One\"\nrect a \"A\" 100,100 200x100 key=alpha\n",
+    "slides/two.exd": "\nslide \"Two\"\nrect b \"B\" 300,100 200x100\n",
+    "slides/three.exd": "\nslide \"Three\"\nrect c \"C\" 500,100 200x100 key=gamma\n",
+  });
+  const d = parseDeck(src), [g] = findRepeats(d);
+  const r = applyRepeats(d, g, g.uses.map((u) => `${u.slug}/${u.id}`), "box");
+  const keyOf = (deck, key) => compileDeck(deck).find((s) => s.key === key).elements[0].p.key ?? null;
+  for (const k of ["one", "two", "three"]) assert.equal(keyOf(r.deck, k), keyOf(d, k), k);
+  assert.doesNotMatch(text(r.deck)["styles.exd"], /key=/);
+});
