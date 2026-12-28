@@ -296,7 +296,7 @@ function compileWithAgenda(deck) {
       const c = plan.cards.find((x) => x.start === i);
       if (!c) return; // off the agenda: no card, no title card; its slides just play
       if (c.k > 0 && plan.returnsAfter(c.k - 1)) out.push(gen(S.back(c.k), { depth: 1, series: null }));
-      out.push(gen(S.enter(c.k), { depth: 0, series: null, entry: i, enter: true, section: c.id, skip: c.skip || undefined }));
+      out.push(gen(S.enter(c.k), { depth: 0, series: null, entry: i, enter: true, section: c.id, skip: c.skip || undefined, last: c.n === 0 || undefined })); // an empty section is done once its title card is shown
       return;
     }
     const s = pictureSlide(deck, entry), b = blockOf(i);

@@ -4,7 +4,7 @@
 // one undo; an agent's edits to the files show up here as they land.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AUTO_MIN, STYLE_LIST, STYLES, agendaPlan } from "../../src/deck/agenda.js";
-import { setStyle, setTitle, setWalk, setReturn, setRouteEven, setSection } from "../../src/deck/agenda-edit.js";
+import { setStyle, setTitle, setWalk, setReturn, setRouteEven, setSection, toSettings } from "../../src/deck/agenda-edit.js";
 import { renameSection, addSection } from "../../src/deck/structure.js";
 import { boardFrame, hitsOf, stylePreview, playRun, sceneOf } from "./agenda-view.js";
 import { I } from "./icons.jsx";
@@ -57,7 +57,10 @@ function StylePreview({ deck, styleId, sig }) {
  * sel / setSel: the selected section; change(label, fn): one undoable write; act: the slide list's actions;
  * openSlide(order index); present(slide index); editBoard(); askDelete(section row).
  */
-export function Agenda({ deck, slides, rows, thumbs, sel, setSel, change, moveSection, openSlide, present, editBoard, askDelete, say, undo }) {
+export function Agenda({ deck: files, slides, rows, thumbs, sel, setSel, change, moveSection, openSlide, present, editBoard, askDelete, say, undo }) {
+  // a hand-arranged agenda (overview/focus/zoom lines) is read through the settings that say the same; the files only
+  // change when you change something here
+  const [deck, handMade] = useMemo(() => { if (!files.agenda?.legacy) return [files, null]; try { return [toSettings(files).deck, null]; } catch (e) { return [files, e.message]; } }, [files]);
   const ag = deck.agenda ?? { style: "spotlight", sections: [] };
   const style = ag.style === "drawing" ? DRAWING : STYLES[ag.style] ?? STYLES.spotlight;
   const plan = useMemo(() => agendaPlan(deck), [deck]);
@@ -139,7 +142,7 @@ export function Agenda({ deck, slides, rows, thumbs, sel, setSel, change, moveSe
         </div>
         {opt && <label className="chk ag-opt"><input type="checkbox" checked={optOn} onChange={(e) => { const on = e.target.checked; set(opt.label, (d) => setRouteEven(d, !on)); }} /><span>{opt.label}</span></label>}
       </div>
-      <div className="ag-hint">{walkHint}</div>
+      <div className="ag-hint">{handMade ? "This agenda was arranged by hand in ways these settings can't say, so it plays as it is. Changing a setting here rewrites it from the settings." : walkHint}</div>
 
       <div className="ag-stage" ref={stage}>
         <div className="board" style={{ width: P, height: (P * DH) / DW }}>
@@ -173,7 +176,7 @@ export function Agenda({ deck, slides, rows, thumbs, sel, setSel, change, moveSe
             </button>))}</div>
         </div>}
         {sec && !sec.off && firstBox.get(sec.id) && !play && P > 0 &&
-          <CardPop key={sec.id} deck={deck} plan={plan} c={cards.find((x) => x.id === sec.id)} box={firstBox.get(sec.id)} b={b} stage={stage} thumbs={thumbs}
+          <CardPop key={sec.id} deck={deck} files={files} plan={plan} c={cards.find((x) => x.id === sec.id)} box={firstBox.get(sec.id)} b={b} stage={stage} thumbs={thumbs}
             close={() => setSel(null)} set={set} openSlide={openSlide} walkOn={walkOn} tick={tick} moveSection={moveSection} askDelete={askDelete} rows={rows} say={say} undo={undo} />}
       </div>
 
@@ -205,7 +208,7 @@ function SkipSwitch({ s, set }) {
 }
 
 // a card's settings, next to it
-function CardPop({ deck, plan, c, box, b, stage, thumbs, close, set, openSlide, walkOn, tick, moveSection, askDelete, rows, say, undo }) {
+function CardPop({ deck, files, plan, c, box, b, stage, thumbs, close, set, openSlide, walkOn, tick, moveSection, askDelete, rows, say, undo }) {
   if (!c || !stage.current) return null;
   const st = stage.current.getBoundingClientRect(), board = stage.current.querySelector(".board").getBoundingClientRect();
   const left0 = board.left - st.left + (box.x + box.w) * b + 10, fitsRight = left0 + 300 < st.width;
@@ -214,7 +217,8 @@ function CardPop({ deck, plan, c, box, b, stage, thumbs, close, set, openSlide, 
   const autoSays = ag.ret === "always" ? "yes" : ag.ret === "never" ? "no" : n >= AUTO_MIN ? "yes" : "no";
   const want = c.def.picture ?? null, ret = c.def.ret ?? "auto";
   const ownImage = want && deck.images.has(want) ? want : null;
-  const refs = c.refs.slice(0, 7).map((i) => ({ i, ref: deck.order[i].ref }));
+  const line = (ref) => files.order.findIndex((e) => e.ref === ref); // where the files have it (a hand-arranged agenda has more lines)
+  const refs = c.refs.slice(0, 7).map((i) => ({ i: line(deck.order[i].ref), ref: deck.order[i].ref }));
   const cur = want === "none" ? "none" : want ?? refs[0]?.ref;
   const row = rows.find((r) => r.kind === "section" && r.section === c.id);
   const picked = walkOn && plan.picks.includes(k);
@@ -223,7 +227,7 @@ function CardPop({ deck, plan, c, box, b, stage, thumbs, close, set, openSlide, 
       <input className="ag-name" defaultValue={c.title} autoFocus={c.title === "New section"} onFocus={(e) => c.title === "New section" && e.target.select()}
         onBlur={(e) => { const v = e.target.value.replace(/\s+/g, " ").trim(); if (v && v !== c.title) set("rename a section", (d) => renameSection(d, c.id, v)); }}
         onKeyDown={(e) => { if (e.key === "Enter") e.target.blur(); if (e.key === "Escape") { e.target.value = c.title; e.target.blur(); } }} aria-label="Section title" />
-      <div className="sub">{n ? plural(n, "slide") : "No slides yet: it's still an item"}{n > 0 && <button className="lnk" onClick={() => openSlide(c.refs[0])}>Open its first slide</button>}</div>
+      <div className="sub">{n ? plural(n, "slide") : "No slides yet: it's still an item"}{n > 0 && <button className="lnk" onClick={() => openSlide(line(deck.order[c.refs[0]].ref))}>Open its first slide</button>}</div>
       {walkOn && <label className="chk"><input type="checkbox" checked={picked} onChange={(e) => { const on = e.target.checked; tick(c.id, on); }} /><span>Its own press in the walk-through</span></label>}
       <h5>Picture <small>every style uses it</small></h5>
       <div className="pics">
