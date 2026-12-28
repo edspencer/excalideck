@@ -3,7 +3,7 @@
 // (`npm run build:editor`).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -98,5 +98,37 @@ test("an .excalidraw deck: Edit offers the conversion, then edits the new folder
     await page.waitForFunction(() => window.__exd?.ed.current?.opened);
     await page.goto(`${l.base}/editor/?deck=nope`);
     await page.waitForSelector("text=that deck isn't in the library");
+  } finally { await browser.close(); await l.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("a picture put on a slide is stored in the deck, and is there after a reload; an SVG becomes a PNG", { skip }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "exd-app-")), deck = join(dir, "talk.deck");
+  mkdirSync(join(deck, "slides"), { recursive: true });
+  writeFileSync(join(deck, "deck.exd"), "excalideck 1\nsize 1600x900\nbackground #ffffff\n\none\n");
+  writeFileSync(join(deck, "slides/one.exd"), 'slide "One"\nrect b "Box" 100,100 400x200\n');
+  const { server } = createServer({ root: ROOT, version: "0.0.0", library: { config: { folders: [{ path: dir, name: "talks" }], decks: [] } } });
+  const l = await listen(server, 0);
+  const browser = await pw.chromium.launch();
+  try {
+    const page = await browser.newPage();
+    const open = async () => { await page.goto(`${l.base}/editor/?deck=talks/talk.deck`); await page.waitForFunction(() => window.__exd?.ed.current?.opened); };
+    const drop = (svg) => page.evaluate(async (isSvg) => {
+      const c = document.createElement("canvas"); c.width = c.height = 60; c.getContext("2d").fillRect(0, 0, 60, 60);
+      const file = isSvg ? new File(['<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><circle cx="20" cy="20" r="18"/></svg>'], "x.svg", { type: "image/svg+xml" })
+        : new File([await new Promise((r) => c.toBlob(r))], "x.png", { type: "image/png" });
+      const dt = new DataTransfer(); dt.items.add(file);
+      const el = document.querySelector(".excalidraw"), r = el.getBoundingClientRect();
+      el.dispatchEvent(new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true, clientX: r.x + 300, clientY: r.y + 300 }));
+    }, svg);
+    const saved = (n) => page.waitForFunction((want) => { const { session, ed } = window.__exd; return !ed.current.dirty && (session.texts["slides/one.exd"].match(/file=picture-\w+\.png/g) ?? []).length === want; }, n);
+    await open();
+    await drop(false); await saved(1);
+    await drop(true); await saved(2);
+    const files = readdirSync(join(deck, "images"));
+    assert.equal(files.length, 2);
+    for (const f of files) assert.equal(readFileSync(join(deck, "images", f)).toString("latin1", 1, 4), "PNG");
+    assert.doesNotMatch(readFileSync(join(deck, "slides/one.exd"), "utf8"), /pending/);
+    await open();
+    assert.equal(await page.evaluate(() => { const a = window.__exd.api, f = a.getFiles(); return a.getSceneElements().filter((e) => e.type === "image" && f[e.fileId]).length; }), 2);
   } finally { await browser.close(); await l.close(); rmSync(dir, { recursive: true, force: true }); }
 });
