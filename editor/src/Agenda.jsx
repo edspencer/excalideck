@@ -130,14 +130,14 @@ export function Agenda({ deck, slides, rows, thumbs, sel, setSel, change, moveSe
       </div>
       <div className="ag-bar ag-bar2">
         <label className="ag-switch" title="Give agenda items their own press before the first section">
-          <input type="checkbox" checked={walkOn} onChange={(e) => set(e.target.checked ? "walk through the agenda" : "no walk-through", (d) => setWalk(d, e.target.checked ? "all" : null))} /><span className="knob" />Walk through the agenda
+          <input type="checkbox" checked={walkOn} onChange={(e) => { const on = e.target.checked; set(on ? "walk through the agenda" : "no walk-through", (d) => setWalk(d, on ? "all" : null)); }} /><span className="knob" />Walk through the agenda
         </label>
         {walkOn && <span className="ag-allnone"><button className="lnk" onClick={() => set("walk through all", (d) => setWalk(d, "all"))}>All</button><button className="lnk" onClick={() => set("no walk-through", (d) => setWalk(d, null))}>None</button></span>}
         <div className="ag-set">
           <span>Return between sections</span>
           <div className="seg">{RET.map(([v, l]) => <button key={v} className={(ag.ret ?? "auto") === v ? "on" : ""} aria-pressed={(ag.ret ?? "auto") === v} onClick={() => (ag.ret ?? "auto") !== v && set("return setting", (d) => setReturn(d, v))} title={v === "auto" ? `After a section of ${AUTO_MIN} or more slides; otherwise straight to the next title card` : ""}>{l}</button>)}</div>
         </div>
-        {opt && <label className="chk ag-opt"><input type="checkbox" checked={optOn} onChange={(e) => set(opt.label, (d) => setRouteEven(d, !e.target.checked))} /><span>{opt.label}</span></label>}
+        {opt && <label className="chk ag-opt"><input type="checkbox" checked={optOn} onChange={(e) => { const on = e.target.checked; set(opt.label, (d) => setRouteEven(d, !on)); }} /><span>{opt.label}</span></label>}
       </div>
       <div className="ag-hint">{walkHint}</div>
 
@@ -200,7 +200,7 @@ const sigOf = (s) => JSON.stringify([s.w, s.h, s.raw ?? s.elements, s.view, s.ph
 // A section's own switch, the same on a card and off the agenda
 function SkipSwitch({ s, set }) {
   return <label className="ag-switch sm" title="Its slides aren't shown when you present, unless you start Present on one of them">
-    <input type="checkbox" checked={s.skip} onChange={(e) => set(e.target.checked ? "skip when presenting" : "show when presenting", (d) => setSection(d, s.id, { skip: e.target.checked }))} /><span className="knob" />Skip when presenting
+    <input type="checkbox" checked={s.skip} onChange={(e) => { const on = e.target.checked; set(on ? "skip when presenting" : "show when presenting", (d) => setSection(d, s.id, { skip: on })); }} /><span className="knob" />Skip when presenting
   </label>;
 }
 
@@ -224,7 +224,7 @@ function CardPop({ deck, plan, c, box, b, stage, thumbs, close, set, openSlide, 
         onBlur={(e) => { const v = e.target.value.replace(/\s+/g, " ").trim(); if (v && v !== c.title) set("rename a section", (d) => renameSection(d, c.id, v)); }}
         onKeyDown={(e) => { if (e.key === "Enter") e.target.blur(); if (e.key === "Escape") { e.target.value = c.title; e.target.blur(); } }} aria-label="Section title" />
       <div className="sub">{n ? plural(n, "slide") : "No slides yet: it's still an item"}{n > 0 && <button className="lnk" onClick={() => openSlide(c.refs[0])}>Open its first slide</button>}</div>
-      {walkOn && <label className="chk"><input type="checkbox" checked={picked} onChange={(e) => tick(c.id, e.target.checked)} /><span>Its own press in the walk-through</span></label>}
+      {walkOn && <label className="chk"><input type="checkbox" checked={picked} onChange={(e) => { const on = e.target.checked; tick(c.id, on); }} /><span>Its own press in the walk-through</span></label>}
       <h5>Picture <small>every style uses it</small></h5>
       <div className="pics">
         {ownImage && <button className={cur === ownImage ? "on" : ""} title="Its own picture" onClick={() => cur !== ownImage && set("card picture", (d) => setSection(d, c.id, { picture: ownImage }))}><img src={imageUrl(deck, ownImage)} alt="" /></button>}
