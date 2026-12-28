@@ -22,7 +22,7 @@ const DECK = JSON.stringify({ type: "excalidraw", elements: [] });
 function fixture() {
   const dir = mkdtempSync(join(tmpdir(), "excalideck-lib-"));
   const put = (rel, body = DECK) => { mkdirSync(join(dir, rel, ".."), { recursive: true }); writeFileSync(join(dir, rel), body); };
-  put("talks/b talk.excalidraw"); put("talks/A.excalidraw"); put("talks/aem/Asset Priming.excalidraw");
+  put("talks/b talk.excalidraw"); put("talks/A.excalidraw"); put("talks/apps/Road Map.excalidraw");
   put("talks/.localidraw/trash/old.excalidraw"); put("talks/node_modules/x/y.excalidraw"); put("talks/.hidden.excalidraw");
   put("talks/notes.md", "# not a deck"); put("solo/One.excalidraw"); put("secret.txt", "no");
   return dir;
@@ -37,10 +37,10 @@ function run(args, env) {
 test("a folder brings in every .excalidraw under it, top level first, skipping dot-folders and node_modules", () => {
   const dir = fixture();
   try {
-    assert.deepEqual(scan(join(dir, "talks")), ["A.excalidraw", "aem/Asset Priming.excalidraw", "b talk.excalidraw"]);
+    assert.deepEqual(scan(join(dir, "talks")), ["A.excalidraw", "apps/Road Map.excalidraw", "b talk.excalidraw"]);
     const lib = listLibrary({ folders: [{ path: join(dir, "talks") }], decks: [{ path: join(dir, "solo/One.excalidraw"), name: "one" }] }, "cfg");
     assert.deepEqual(lib.groups.map((g) => [g.name, g.kind]), [["decks", "decks"], ["talks", "folder"]]);
-    assert.deepEqual(lib.groups[1].decks.map((d) => d.id), ["talks/A.excalidraw", "talks/b talk.excalidraw", "talks/aem/Asset Priming.excalidraw"]);
+    assert.deepEqual(lib.groups[1].decks.map((d) => d.id), ["talks/A.excalidraw", "talks/b talk.excalidraw", "talks/apps/Road Map.excalidraw"]);
     assert.equal(lib.groups[0].decks[0].id, "one");
     const gone = listLibrary({ folders: [{ path: join(dir, "nope") }], decks: [] });
     assert.equal(gone.groups[0].missing, true);
@@ -51,7 +51,7 @@ test("a deck id only ever names a listed deck or an .excalidraw file inside a li
   const dir = fixture();
   const config = { folders: [{ path: join(dir, "talks"), name: "talks" }], decks: [{ path: join(dir, "solo/One.excalidraw"), name: "one" }] };
   try {
-    assert.equal(resolveDeckId(config, "talks/aem/Asset Priming.excalidraw"), join(dir, "talks/aem/Asset Priming.excalidraw"));
+    assert.equal(resolveDeckId(config, "talks/apps/Road Map.excalidraw"), join(dir, "talks/apps/Road Map.excalidraw"));
     assert.equal(resolveDeckId(config, "one"), join(dir, "solo/One.excalidraw"));
     for (const bad of ["talks/../secret.txt", "talks/../solo/One.excalidraw", "talks/.localidraw/trash/old.excalidraw",
       "talks/notes.md", "talks//A.excalidraw", "nope/A.excalidraw", "talks", "", "../secret.txt", "talks/missing.excalidraw"]) {
@@ -69,8 +69,8 @@ test("add and remove keep names unique and refuse what they can't use", () => {
     assert.equal(addEntry(config, join(dir, "solo"), undefined).name, "solo");
     assert.throws(() => addEntry(config, join(dir, "talks")), /already in the library/);
     assert.throws(() => addEntry(config, join(dir, "secret.txt")), /isn't an .excalidraw file/);
-    assert.throws(() => addEntry(config, join(dir, "talks/aem"), "talks"), /taken/);
-    assert.throws(() => addEntry(config, join(dir, "talks/aem"), "no spaces"), /letters, digits/);
+    assert.throws(() => addEntry(config, join(dir, "talks/apps"), "talks"), /taken/);
+    assert.throws(() => addEntry(config, join(dir, "talks/apps"), "no spaces"), /letters, digits/);
     assert.equal(removeEntry(config, "solo").kind, "folder");
     assert.equal(removeEntry(config, join(dir, "solo/One.excalidraw")).kind, "deck");
     assert.equal(removeEntry(config, "nothing"), undefined);
@@ -111,7 +111,7 @@ test("the library server lists decks, serves them by id, and nothing else", asyn
     const doc = await (await get("/api/decks")).json();
     assert.equal(doc.config, configFile);
     assert.equal(doc.groups[0].decks.length, 3);
-    assert.equal((await get("/deck/talks/aem/Asset%20Priming.excalidraw")).status, 200);
+    assert.equal((await get("/deck/talks/apps/Road%20Map.excalidraw")).status, 200);
     assert.equal((await get("/deck/talks/%2e%2e/secret.txt")).status, 404);
     assert.equal((await get("/deck/talks/.localidraw/trash/old.excalidraw")).status, 404);
     assert.equal((await get("/deck/talks/A.excalidraw", { method: "PUT", body: "{}" })).status, 405, "read-only, for now");
