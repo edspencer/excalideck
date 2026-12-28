@@ -6,7 +6,7 @@ let frame = null, chain = Promise.resolve();
 const cache = new Map(); // signature → data URL
 
 /** A slide's signature: its compiled elements, title and size. */
-export const sigOf = (s) => JSON.stringify([s.w, s.h, s.elements.map(({ inherited, part, ...e }) => e)]);
+export const sigOf = (s) => JSON.stringify([s.w, s.h, s.raw ?? s.elements.map(({ inherited, part, ...e }) => e), s.raw ? s.view : null]);
 
 /**
  * Draw what's missing. `slides` is compileDeck(deck); calls done(Map key → url) once with every slide's thumbnail
