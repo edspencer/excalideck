@@ -17,10 +17,10 @@ import { hashOf, readAll, readImage, recover, signature, watchDeck, writeFiles, 
 import { isDeckDir, writeDeck } from "../src/deck/node.js";
 import { convert } from "../src/deck/convert.js";
 import { setPrecision } from "../src/deck/format.js";
+import { MAX_IMAGE } from "../src/store/rules.js";
 
 export const EDITOR_DIST = (root) => join(root, "editor", "dist");
 const ROUTE = /^\/api\/(deck|files|events|images|convert)\/(.+)$/s;
-const MAX_IMAGE = 20 * 1024 * 1024;
 
 /** Where a converted copy of `file` goes: beside it, named like it, never over anything that's there. */
 export function convertTarget(file) {

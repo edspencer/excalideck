@@ -6,8 +6,11 @@
 // The player is an iframe on /player/?deck=<id>&watch, the same page `excalideck serve` shows, so presenting from
 // here is presenting. It tells this page which slides the deck has and which one is showing, draws the thumbnails,
 // and goes to a slide when asked (all by postMessage). Edit goes to the
-// slide editor, /editor/?deck=<id>: the same app, another page.
+// slide editor, /editor/?deck=<id>: the same app, another page. All three find decks through a store (src/store/).
 import { outline } from "../src/scene.js";
+import { openStore } from "../src/store/index.js";
+
+const store = await openStore();
 
 const $ = (s) => document.querySelector(s);
 const stage = $("#stage"), list = $("#list"), find = $("#find"), tree = $("#tree");
@@ -32,6 +35,7 @@ if (stored(CLOSED)) document.body.classList.add("closed");
 for (const b of document.querySelectorAll(".close")) b.onclick = () => setOpen(false);
 $("#open").onclick = () => setOpen(true);
 $("#present").onclick = () => current && open(playerUrl(current), "_blank");
+
 /** Shows the deck chooser (a page below the overview) or goes back up to the overview. */
 function picking(on) {
   if (!current) on = true; // nothing chosen yet: the chooser is all there is
@@ -280,9 +284,7 @@ addEventListener("keydown", (e) => {
 async function load() {
   let doc;
   try {
-    const r = await fetch("/api/decks", { cache: "no-store" });
-    doc = await r.json();
-    if (!r.ok) throw new Error(doc.error || r.status);
+    doc = await store.list();
     $("#warn").textContent = "";
   } catch (err) {
     $("#warn").textContent = `Couldn't read the library: ${err.message}`;

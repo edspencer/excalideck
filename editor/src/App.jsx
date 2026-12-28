@@ -33,8 +33,8 @@ const STORE = (key) => `excalideck.unsaved.${key}`;
 const DECK = new URLSearchParams(location.search).get("deck") ?? ""; // the deck's id in the library
 const LIBRARY = `/library/?deck=${encodeURIComponent(DECK)}`;
 
-export default function App() {
-  const S = useRef(null); if (!S.current) S.current = new Session(DECK);
+export default function App({ store }) {
+  const S = useRef(null); if (!S.current) S.current = new Session(store, DECK);
   const session = S.current;
   const [phase, setPhase] = useState("loading");
   const [offer, setOffer] = useState(null);
@@ -103,7 +103,7 @@ export default function App() {
   }, []);
   async function convertNow() {
     setPhase("loading");
-    try { location.replace(`/editor/?deck=${encodeURIComponent(await session.convert())}`); } // the new folder has an id of its own
+    try { location.replace(`/editor/?deck=${encodeURIComponent(await store.convert(DECK))}`); } // the new folder has an id of its own
     catch (e) { setPhase("convert"); setOffer((o) => ({ ...o, error: e.message })); }
   }
   /** Back to the library, saving first. What can't be saved is asked about by the browser as the page goes. */
