@@ -787,7 +787,7 @@ export default function App() {
           {c?.kind === "slide" && <button className="btn sm" onClick={copyToNew} title="Put what's here on a new slide after this one, and leave this one as the files have it">Copy mine to a new slide</button>}
         </div>}
         {c?.kind === "component" && <div className="banner orig-banner" role="status">
-          <span>{I.comp} <b>Editing the component “{c.name}”.</b> {(() => { const u = compUses.get(c.name) ?? [], n = usesOf(deck, c.name).length, sl = new Set(u.map((x) => x.ref.split(":")[0])).size; return n ? `Every copy changes with it: ${plural(n, "copy")}${n === 1 ? "" : ""} on ${plural(sl, "slide")}, except where a copy has its own.` : "It isn't used on any slide yet."; })()}</span>
+          <span>{I.comp} <b>Editing the component “{c.name}”.</b> {(() => { const u = compUses.get(c.name) ?? [], n = usesOf(deck, c.name).length, sl = new Set(u.map((x) => x.ref.split(":")[0])).size; return n ? `Every copy changes with it: ${n === 1 ? "1 copy" : `${n} copies`} on ${plural(sl, "slide")}, except where a copy has its own.` : "It isn't used on any slide yet."; })()}</span>
           <button className="btn sm ghost" onClick={() => leaveComponent(true)} disabled={session.undoStack.length <= c.mark && !e?.dirty} title="Put the component back as it was when you started editing it">Discard</button>
           <button className="btn sm primary" onClick={() => leaveComponent(false)}>Done</button>
         </div>}
