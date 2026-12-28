@@ -13,7 +13,8 @@ const AGENDA_SEED_KEY = (kind, section, n) => `@${kind}${section ? "." + section
 
 // ── components ───────────────────────────────────────────────────────────────
 /** A `use` line as plain elements: ids are `<instance>.<part>`, positions are offset and (with WxH) scaled. */
-export function expandUse(u, deck, over = u.over, hide = u.hide, depth = 0) {
+export function expandUse(u, deck, over = u.over, hide = u.hide, depth = 0, root = null) {
+  root ??= { id: u.id, comp: u.comp, prefix: "" }; // the `use` line on the slide: a nested part's overrides go there
   const comp = deck.components.get(u.comp);
   if (!comp) throw new Error(`no component "${u.comp}" (used by ${u.id})`);
   if (depth > 10) throw new Error(`components nested too deep at ${u.id}`);
@@ -31,7 +32,7 @@ export function expandUse(u, deck, over = u.over, hide = u.hide, depth = 0) {
       }
       for (const h of hide) if (h.startsWith(it.id + ".")) myHide.push(h.slice(it.id.length + 1));
       const inner = { ...it, id: `${u.id}.${it.id}`, x: u.x + it.x * sx, y: u.y + it.y * sy };
-      out.push(...expandUse(inner, deck, mine, myHide, depth + 1));
+      out.push(...expandUse(inner, deck, mine, myHide, depth + 1, { ...root, prefix: `${root.prefix}${it.id}.` }));
       continue;
     }
     const el = clone(it);
@@ -39,7 +40,7 @@ export function expandUse(u, deck, over = u.over, hide = u.hide, depth = 0) {
     el.x = u.x + it.x * sx; el.y = u.y + it.y * sy;
     if (el.w != null) { el.w *= sx; el.h *= sy; }
     for (const k of ["from", "to"]) if (el.p[k]) el.p[k] = ren(el.p[k]);
-    el.part = { instance: u.id, comp: u.comp, path: it.id };
+    el.part = { instance: root.id, comp: root.comp, path: root.prefix + it.id };
     if (over[it.id]) applyFields(el, overrideFields(over[it.id]));
     out.push(el);
   }
@@ -51,6 +52,22 @@ export function applyFields(el, f) {
   for (const [k, v] of Object.entries(f.p || {})) { if (v === undefined) delete el.p[k]; else el.p[k] = v; }
   if (f.extras && !Object.keys(f.extras).length) delete el.extras;
   if (f.lextras && !Object.keys(f.lextras).length) delete el.lextras;
+}
+
+/** A component's own shapes, as a slide of their own (for editing it): nested uses expanded, at the component's 0,0. */
+export function componentElements(deck, name) {
+  const comp = deck.components.get(name);
+  if (!comp) throw new Error(`no component "${name}"`);
+  return applyOps([], comp.items, deck, `component ${name}`);
+}
+/** How big a component is: its WxH, or what its shapes cover. */
+export function componentSize(deck, name) {
+  const comp = deck.components.get(name);
+  if (comp?.w != null) return [comp.w, comp.h];
+  const els = componentElements(deck, name);
+  let w = 1, h = 1;
+  for (const e of els) { const [ew, eh] = e.w != null ? [e.w, e.h] : e.kind === "text" ? textSize(e.text, resolve(e, deck.styles).fs, resolve(e, deck.styles).font, resolve(e, deck.styles).lh) : [0, 0]; w = Math.max(w, e.x + ew); h = Math.max(h, e.y + eh); }
+  return [Math.ceil(w), Math.ceil(h)];
 }
 
 // ── pictures and steps ───────────────────────────────────────────────────────
