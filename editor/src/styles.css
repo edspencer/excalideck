@@ -270,6 +270,8 @@ input[type=number]:focus, .fld input:focus, .ag-row input:focus { border-color: 
 .style-slot { flex: 1; min-height: 0; }
 .app.dock-style .excalidraw .App-menu__left { position: fixed !important; top: var(--st-top); right: 0; left: auto; width: calc(var(--insp) - 1px); max-height: var(--st-h) !important; height: var(--st-h) !important; overflow: auto; box-shadow: none !important; border-radius: 0; padding: 10px 14px 16px; background: #fff; margin: 0; }
 .app.dock-style .excalidraw .App-menu__left .panelColumn { max-height: none !important; overflow: visible; }
+/* Excalidraw places the opacity numbers from a width it measured while the panel was hidden; the slider says it alone */
+.app.dock-style .excalidraw .App-menu__left .range-wrapper .value-bubble, .app.dock-style .excalidraw .App-menu__left .range-wrapper .zero-label { display: none; }
 .app.hide-style .excalidraw .App-menu__left { display: none !important; }
 .tab-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--primary); margin-left: 5px; vertical-align: 2px; }
 .style-comp { display: flex; gap: 8px; align-items: flex-start; margin: 10px 12px 0; padding: 8px 10px; border-radius: 8px; background: var(--pink-light, #fbeef3); color: #8a1c46; font-size: 12.5px; flex-wrap: wrap; }
