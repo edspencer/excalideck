@@ -832,11 +832,18 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
   addEventListener("drop", (e) => { e.preventDefault(); document.body.classList.remove("dragging"); const f = e.dataTransfer.files[0]; if (f) loadFile(f); });
 
   resize();
-  // ?deck=<id> is a deck in the library; ?file=<url> is any .excalidraw this page can fetch
-  const src = params.get("file") || (params.get("deck") && `/deck/${params.get("deck").split("/").map(encodeURIComponent).join("/")}`) || "../examples/snapline/snapline.excalidraw";
-  let lastText = "";
+  // ?deck=<id> is a deck in this page's store (src/store/); ?file=<url> is any .excalidraw it can fetch. The store is
+  // imported only when it's needed: a page that only plays files doesn't have to carry it.
+  const deckId = params.get("deck");
+  const src = params.get("file") || deckId || "../examples/snapline/snapline.excalidraw";
+  let lastText = "", store = null;
   const title = (() => { const last = src.split("/").pop(); try { return decodeURIComponent(last); } catch { return last; } })();
-  const fetchDeck = () => fetch(src, { cache: "no-store" }).then((r) => { if (!r.ok) throw new Error(r.status); return r.text(); });
+  const fetchDeck = async () => {
+    if (src === deckId) return (store ??= await (await import("../src/store/index.js")).openStore()).scene(deckId);
+    const r = await fetch(src, { cache: "no-store" });
+    if (!r.ok) throw new Error(r.status);
+    return r.text();
+  };
   fetchDeck().then((t) => { lastText = t; return useData(JSON.parse(t), title); })
     .catch(() => { $("#drop").hidden = false; readyResolve(0); });
   if (params.has("watch")) setInterval(async () => { // live reload: keep your place when the file changes

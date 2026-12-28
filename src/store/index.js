@@ -1,0 +1,28 @@
+// Where the decks are kept. The library, the editor and the player reach decks only through a store, so the same three
+// pages work on whatever is behind it. Every store has:
+//
+//   list()                  { groups: [{ name, path, kind, missing, decks: [{ id, name, dir, path, … }] }], config }
+//   read(id)                { name, key, files: { path: { text, hash } }, images: { name: version } }, or { convert }
+//                           for a deck the editor has to convert first. `key` is the deck's own, whatever its id: what a
+//                           page keeps in this browser about a deck is filed by it. Throws if there's no such deck
+//   scene(id)               the deck as .excalidraw text, for the player
+//   write(id, writes)       writes: { path: { base: hash | null, text: string | null } } (null: a new file; delete it).
+//                           All of it or none of it, and only if every file is still at its `base`.
+//                           { ok: true, files: { path: hash } }, { ok: false, stale: [paths] } or { ok: false, error }.
+//                           Throws only if the store can't be reached
+//   image(id, name)         a Blob. Throws if there isn't one
+//   addImage(id, name, blob)  never over a different image of the same name. Throws, saying why
+//
+// These it may lack. A page checks for the method, or `can`, and does without:
+//
+//   watch(id, { changed, online, offline })
+//                           calls changed({ files: { path: hash }, images }) when the deck changes, from anyone (this
+//                           page too), and once on connecting. Returns a function that stops it. Without it, a change
+//                           from elsewhere is found out about when a write comes back stale
+//   convert(id)             make a deck folder of an .excalidraw deck. Resolves to the new deck's id
+//
+// test/store.test.mjs runs the same checks against each store.
+import { ServerStore } from "./server.js";
+
+/** This page's store. */
+export const openStore = async () => new ServerStore();

@@ -29,6 +29,10 @@ test("Edit opens in the same tab and address, saves, and goes back; decks and ta
   const browser = await pw.chromium.launch();
   try {
     const context = await browser.newContext({ viewport: { width: 1300, height: 800 } });
+    await context.addInitScript(() => { // how many event streams this page holds
+      window.__listening = 0;
+      window.EventSource = class extends EventSource { constructor(u) { super(u); window.__listening++; } close() { window.__listening--; super.close(); } };
+    });
     const page = await context.newPage(), errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     const opened = (p) => p.waitForFunction(() => window.__exd?.ed.current?.opened);
@@ -69,8 +73,9 @@ test("Edit opens in the same tab and address, saves, and goes back; decks and ta
 
     // a hidden tab lets its connection go, and catches up when it's shown
     const show = (hidden) => other.evaluate((h) => { Object.defineProperty(document, "hidden", { value: h, configurable: true }); document.dispatchEvent(new Event("visibilitychange")); }, hidden);
+    assert.equal(await other.evaluate(() => window.__listening), 1);
     await show(true);
-    assert.equal(await other.evaluate(() => window.__exd.session.es), null);
+    assert.equal(await other.evaluate(() => window.__listening), 0);
     writeFileSync(join(dir, "blue/talk.deck/slides/one.exd"), 'slide "One"\nrect b "From an agent" 100,100 400x200\n');
     await show(false);
     await other.waitForFunction(() => window.__exd.session.texts["slides/one.exd"].includes("From an agent"));

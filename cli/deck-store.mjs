@@ -10,15 +10,12 @@
 //   - every change to the folder, from anyone, is reported (fs.watch, and a slow poll in case it misses one).
 import { createHash } from "node:crypto";
 import { closeSync, existsSync, fsyncSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, watch, writeSync, mkdirSync } from "node:fs";
-import { dirname, extname, join } from "node:path";
+import { dirname, join } from "node:path";
+import { imageType, isDeckText, refuseImage } from "../src/store/rules.js";
 
-const TEXT = /^(deck|styles|seeds)\.exd$|^slides\/[^/\\]+\.exd$/;
-const IMAGE = /^[^/\\]+\.(png|jpe?g|gif|webp|svg)$/i;
 const JOURNAL = ".excalideck-saving.json";
 const TMP = ".excalideck-tmp";
 export const hashOf = (text) => createHash("sha1").update(text).digest("hex").slice(0, 16);
-/** Is `path` one of a deck's text files (and nothing else: no `..`, no other folder)? */
-export const isDeckText = (path) => TEXT.test(path) && !path.split("/").some((p) => p.startsWith("."));
 
 function writeDurably(file, text) {
   const fd = openSync(file, "w");
@@ -53,7 +50,7 @@ export function readAll(dir) {
   const add = (path) => { const text = readFileSync(join(dir, path), "utf8"); files[path] = { text, hash: hashOf(text) }; };
   for (const f of ["deck.exd", "styles.exd", "seeds.exd"]) if (existsSync(join(dir, f))) add(f);
   if (existsSync(join(dir, "slides"))) for (const f of readdirSync(join(dir, "slides")).sort()) if (isDeckText(`slides/${f}`)) add(`slides/${f}`);
-  if (existsSync(join(dir, "images"))) for (const f of readdirSync(join(dir, "images")).sort()) if (IMAGE.test(f)) {
+  if (existsSync(join(dir, "images"))) for (const f of readdirSync(join(dir, "images")).sort()) if (imageType(f)) {
     const st = statSync(join(dir, "images", f)); images[f] = `${st.size}-${Math.round(st.mtimeMs)}`;
   }
   return { files, images };
@@ -86,25 +83,17 @@ export function writeFiles(dir, writes, hooks = {}) {
 
 /** An image file's bytes and type, or null. */
 export function readImage(dir, name) {
-  if (!IMAGE.test(name)) return null;
-  const f = join(dir, "images", name);
-  if (!existsSync(f)) return null;
-  const type = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml" }[extname(name).toLowerCase()];
-  return { body: readFileSync(f), type };
+  const type = imageType(name), f = join(dir, "images", name);
+  return type && existsSync(f) ? { body: readFileSync(f), type } : null;
 }
 
 /**
- * Add an image to the deck's images/ (an agenda card's picture). Only PNG, JPEG, GIF and WebP whose bytes say so,
- * up to 20 MB, never over a different image of the same name. Returns { ok } or { ok: false, error, status }.
+ * Add an image to the deck's images/ (an agenda card's picture), if it's one a deck takes (refuseImage), and never over
+ * a different image of the same name. Returns { ok } or { ok: false, error, status }.
  */
-const UPLOAD = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,80}\.(png|jpe?g|gif|webp)$/i;
-const MAGIC = { png: (b) => b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])), jpg: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
-  gif: (b) => b.subarray(0, 4).toString("latin1") === "GIF8", webp: (b) => b.subarray(0, 4).toString("latin1") === "RIFF" && b.subarray(8, 12).toString("latin1") === "WEBP" };
 export function writeImage(dir, name, buf) {
-  if (!UPLOAD.test(name)) return { ok: false, status: 400, error: "an image name like card.png (PNG, JPEG, GIF or WebP)" };
-  const ext = extname(name).slice(1).toLowerCase().replace("jpeg", "jpg");
-  if (!buf.length || buf.length > 20 * 1024 * 1024) return { ok: false, status: 413, error: "an image up to 20 MB" };
-  if (!MAGIC[ext](buf)) return { ok: false, status: 400, error: `that isn't a ${ext.toUpperCase()} image` };
+  const no = refuseImage(name, buf);
+  if (no) return { ok: false, ...no };
   const f = join(dir, "images", name);
   if (existsSync(f)) return readFileSync(f).equals(buf) ? { ok: true, name } : { ok: false, status: 409, error: `images/${name} is already there` };
   mkdirSync(join(dir, "images"), { recursive: true });
