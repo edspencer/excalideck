@@ -27,7 +27,7 @@ export function drawThumbs(deck, slides, done, width = 320) {
         Object.assign(frame.style, { position: "fixed", left: "-5000px", top: "0", width: "1600px", height: "900px", visibility: "hidden", pointerEvents: "none" });
         document.body.appendChild(frame);
       }
-      await new Promise((ok) => { frame.onload = ok; frame.src = `/player/index.html?static&file=${encodeURIComponent(url)}`; });
+      await new Promise((ok) => { frame.onload = ok; frame.src = `/player/?static&file=${encodeURIComponent(url)}`; });
       const w = frame.contentWindow;
       for (let t = 0; t < 200 && !w.__deck; t++) await new Promise((r) => setTimeout(r, 25));
       await w.__deck.ready;

@@ -33,6 +33,7 @@
     "changeset": "changeset",
     "changeset:version": "changeset version && node scripts/sync-plugin-version.mjs && npm install --package-lock-only --ignore-scripts",
     "build:editor": "vite build --config editor/vite.config.js",
+    "build:hosted": "node scripts/build-hosted.mjs",
     "prepack": "npm run build:editor"
   },
   "keywords": [

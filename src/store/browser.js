@@ -86,7 +86,7 @@ export class BrowserStore {
   async read(id) {
     return this.#run("readonly", async (t) => {
       const [d, files, images] = await Promise.all([this.#deck(t, id), got(t.files.getAll(all(id))), got(t.images.getAll(all(id)))]);
-      return { name: d.name, key: d.id, at: d.count, files: Object.fromEntries(files.map((f) => [f.path, { text: f.text, hash: f.hash }])),
+      return { name: d.name, key: d.id, at: d.count, unexported: d.count - (d.exportedAt ?? 0), files: Object.fromEntries(files.map((f) => [f.path, { text: f.text, hash: f.hash }])),
         images: Object.fromEntries(images.map((i) => [i.name, i.hash])) };
     });
   }
@@ -156,6 +156,7 @@ export class BrowserStore {
       for (const [path, text] of Object.entries(files)) t.files.add({ id, path, text, hash });
       for (const p of pics) t.images.add(p);
     });
+    globalThis.navigator?.storage?.persist?.().catch(() => {}); // ask the browser not to clear it by itself. It may say no
     return id;
   }
   async rename(id, name) {

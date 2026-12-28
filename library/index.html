@@ -55,6 +55,23 @@
     #note[hidden] { display: none; }
     body.dropping #stage::after { content: "Drop to import"; position: absolute; inset: 12px; z-index: 4; display: grid; place-items: center; border: 2px dashed var(--primary); border-radius: 12px; background: rgba(227,226,254,.85); color: var(--primary-dark); font-size: 20px; font-weight: 600; }
 
+    .btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 600; }
+    .btn.primary:hover { background: var(--primary-dark); }
+    .btn.danger { background: #c92a2a; border-color: #c92a2a; }
+    .btn.danger:hover { background: #a61e1e; }
+    #ask { border: 0; border-radius: 12px; padding: 20px 22px; width: min(400px, 88vw); box-sizing: border-box; box-shadow: 0 12px 40px rgba(0,0,0,.22); color: var(--text); }
+    #ask::backdrop { background: rgba(27,27,31,.32); }
+    #ask h2 { font-size: 17px; margin: 0 0 8px; overflow-wrap: anywhere; } #ask p { margin: 0 0 14px; color: var(--muted); } #ask p:empty { display: none; }
+    #ask input { box-sizing: border-box; width: 100%; height: 36px; font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 0 10px; margin-bottom: 14px; }
+    #ask input[hidden] { display: none; } #ask input:focus { outline: 2px solid var(--primary-light); border-color: var(--primary); }
+    .acts { display: flex; gap: 8px; justify-content: flex-end; }
+    .yes-first { flex-direction: row-reverse; justify-content: flex-start; } /* first in the page, so Enter presses it */
+    .start { max-width: 520px; } .start .acts { justify-content: center; margin: 20px 0; } .start .btn { height: 36px; padding: 0 14px; } .start .fine { font-size: 12.5px; }
+    #new[hidden], #import[hidden] { display: none; }
+    #backup { display: flex; align-items: center; gap: 8px; padding: 7px 8px 7px 14px; border-top: 1px solid #f1f1f4; font-size: 12px; color: var(--muted); }
+    #backup[hidden] { display: none; } #backup span { flex: 1; } #backup .btn { height: 26px; font-size: 12px; }
+    #backup.due { background: #fff4d6; color: #6b4a00; }
+
     /* ── the deck chooser ── */
     #find { box-sizing: border-box; min-width: 0; margin: 10px 12px 8px; height: 32px; border: 1px solid var(--line); border-radius: 8px; padding: 0 10px; font: inherit; outline: none; }
     #find:focus { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary-light); }
@@ -165,12 +182,14 @@
         <button class="btn close" title="Hide the sidebar (\)">›</button>
       </header>
       <div id="tree"></div>
+      <div id="backup" hidden><span></span><button class="btn">Export</button></div>
       <footer><span class="stats" id="stats"></span><span class="seg" id="views"></span></footer>
     </section>
     <section class="page" id="picker">
       <header>
         <button class="title" id="back" title="Back to the deck"><svg viewBox="0 0 14 14"><path d="M9 2.5 L4.5 7 L9 11.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Decks</span></button>
         <span class="static-title" id="decks-title" hidden>Decks</span>
+        <button class="btn" id="new" hidden>New</button>
         <button class="btn" id="import" title="Import a .zip or .excalidraw deck" hidden>Import</button>
         <button class="btn close" title="Hide the sidebar (\)">›</button>
       </header>
@@ -181,6 +200,10 @@
     </section>
   </aside>
   <button class="btn" id="open" title="Show the sidebar (\)">‹</button>
+  <dialog id="ask" aria-labelledby="ask-title">
+    <form method="dialog"><h2 id="ask-title"></h2><p></p><input type="text" maxlength="120" aria-labelledby="ask-title">
+      <div class="acts yes-first"><button class="btn primary" value="yes"></button><button class="btn" value="no" formnovalidate>Cancel</button></div></form>
+  </dialog>
   <div id="menu" role="menu" hidden></div>
   <div id="note" role="status" hidden></div>
   <input id="file" type="file" accept=".zip,.excalidraw,.json" multiple hidden>

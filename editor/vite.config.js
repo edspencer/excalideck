@@ -20,6 +20,18 @@ const fonts = () => ({
   },
 });
 
+// Excalidraw asks esm.sh, a public server, for any font file it can't find where it's served from. The editor asks nobody:
+// a character none of its own fonts have is drawn in a system font. The build stops if Excalidraw moves the address.
+const FALLBACK = /`https:\/\/esm\.sh\/[^]*?\/dist\/prod\/`/;
+const ownFontsOnly = () => {
+  let found = false;
+  return {
+    name: "excalidraw-own-fonts-only", apply: "build",
+    transform(code, id) { if (id.includes("@excalidraw/excalidraw") && FALLBACK.test(code)) { found = true; return { code: code.replace(FALLBACK, 'new URL("/editor/", window.location.href).href'), map: null }; } },
+    buildEnd(err) { if (!err && !found) this.error("Excalidraw's font fallback address isn't where it was: see ownFontsOnly in vite.config.js"); },
+  };
+};
+
 // Excalidraw's translations load only when its language is switched, which the editor doesn't offer: English stays.
 const englishOnly = () => ({
   name: "excalidraw-english-only",
@@ -55,7 +67,7 @@ const licences = () => ({
 export default defineConfig({
   root: here,
   base: "/editor/",
-  plugins: [englishOnly(), react(), fonts(), licences()],
+  plugins: [ownFontsOnly(), englishOnly(), react(), fonts(), licences()],
   resolve: { alias: { "@excalidraw/mermaid-to-excalidraw": join(here, "src/no-mermaid.js") } },
   define: { "process.env.IS_PREACT": JSON.stringify("false") },
   build: { outDir: "dist", emptyOutDir: true, chunkSizeWarningLimit: 4000, sourcemap: false },
