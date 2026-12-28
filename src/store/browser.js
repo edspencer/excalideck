@@ -79,13 +79,14 @@ export class BrowserStore {
     const decks = await this.#run("readonly", (t) => got(t.decks.getAll()));
     decks.sort((a, b) => a.name.localeCompare(b.name) || a.created - b.created);
     return { config: null, groups: decks.length ? [{ name: "decks", path: null, kind: "browser", missing: false,
-      decks: decks.map((d) => ({ id: d.id, name: d.name, dir: "", path: "", folder: true, created: d.created, changed: d.changed })) }] : [] };
+      decks: decks.map((d) => ({ id: d.id, name: d.name, dir: "", path: "", folder: true, created: d.created, changed: d.changed,
+        exported: d.exported ?? null, unexported: d.count - (d.exportedAt ?? 0) })) }] : [] };
   }
 
   async read(id) {
     return this.#run("readonly", async (t) => {
       const [d, files, images] = await Promise.all([this.#deck(t, id), got(t.files.getAll(all(id))), got(t.images.getAll(all(id)))]);
-      return { name: d.name, key: d.id, files: Object.fromEntries(files.map((f) => [f.path, { text: f.text, hash: f.hash }])),
+      return { name: d.name, key: d.id, at: d.count, files: Object.fromEntries(files.map((f) => [f.path, { text: f.text, hash: f.hash }])),
         images: Object.fromEntries(images.map((i) => [i.name, i.hash])) };
     });
   }
@@ -160,6 +161,9 @@ export class BrowserStore {
   async rename(id, name) {
     if (!String(name).trim()) throw new Error("a deck needs a name");
     await this.#run("readwrite", async (t) => { const d = await this.#deck(t, id); d.name = String(name).trim(); t.decks.put(d); });
+  }
+  async exported(id, at) {
+    await this.#run("readwrite", async (t) => { const d = await this.#deck(t, id); d.exported = Date.now(); d.exportedAt = Math.max(d.exportedAt ?? 0, at); t.decks.put(d); });
   }
   async remove(id) {
     await this.#run("readwrite", async (t) => { await this.#deck(t, id); t.decks.delete(id); t.files.delete(all(id)); t.images.delete(all(id)); });

@@ -9,6 +9,7 @@
 // slide editor, /editor/?deck=<id>: the same app, another page. All three find decks through a store (src/store/).
 import { outline } from "../src/scene.js";
 import { openStore } from "../src/store/index.js";
+import { exportExcalidraw, exportZip, importFile } from "../src/store/transfer.js";
 
 const store = await openStore();
 
@@ -36,6 +37,83 @@ for (const b of document.querySelectorAll(".close")) b.onclick = () => setOpen(f
 $("#open").onclick = () => setOpen(true);
 $("#present").onclick = () => current && open(playerUrl(current), "_blank");
 
+/** Says something for a few seconds, or until something else is said. */
+let noteT;
+function say(text, long = false) {
+  $("#note").textContent = text; $("#note").hidden = false;
+  clearTimeout(noteT); noteT = setTimeout(() => ($("#note").hidden = true), long ? 9000 : 3500);
+}
+const deckOf = (id) => groups.flatMap((g) => g.decks).find((d) => d.id === id);
+
+// ── the ⋯ menu ────────────────────────────────────────────────────────────────
+
+/** What can be done with a deck here: [label, a line about it, what it does]. */
+function actions(d) {
+  return [
+    d.folder && ["Export as .zip", "The whole deck, as a folder of files", () => save(exportZip(store, [d]))],
+    ["Export as .excalidraw", "One file, to open in Excalidraw", () => save(exportExcalidraw(store, d))],
+  ].filter(Boolean);
+}
+async function save(exporting) {
+  try {
+    const { name, blob, done } = await exporting, a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    await done?.(); await load();
+    say(`Exported ${name}`);
+  } catch (err) { say(`Couldn't export it: ${err.message}`, true); }
+}
+function menu(open) {
+  const m = $("#menu"), b = $("#more"), d = open && deckOf(current);
+  b.setAttribute("aria-expanded", String(!!d));
+  m.hidden = !d;
+  if (!d) return;
+  m.replaceChildren(...actions(d).map(([label, about, run]) => {
+    const x = document.createElement("button"), s = document.createElement("small");
+    x.setAttribute("role", "menuitem"); s.textContent = about; x.append(label, s);
+    x.onclick = () => { menu(false); run(); };
+    return x;
+  }));
+  const r = b.getBoundingClientRect();
+  Object.assign(m.style, { top: `${r.bottom + 6}px`, right: `${Math.max(8, innerWidth - r.right)}px` });
+  m.firstChild.focus();
+}
+$("#more").onclick = (e) => { e.stopPropagation(); menu($("#menu").hidden); };
+addEventListener("click", (e) => { if (!$("#menu").contains(e.target)) menu(false); });
+addEventListener("blur", () => menu(false)); // a click in the player
+$("#menu").addEventListener("keydown", (e) => {
+  const all = [...$("#menu").children], i = all.indexOf(document.activeElement);
+  if (e.key === "Escape") { menu(false); $("#more").focus(); }
+  else if (e.key === "ArrowDown") all[(i + 1) % all.length].focus();
+  else if (e.key === "ArrowUp") all.at(i - 1).focus();
+  else return;
+  e.preventDefault(); e.stopPropagation();
+});
+
+// ── importing, where decks can be added from here ─────────────────────────────
+
+async function bringIn(files) {
+  const got = [], wrong = [];
+  for (const f of files) try { got.push(...(await importFile(store, f))); } catch (err) { wrong.push(err.message); }
+  await load();
+  if (got.length) show(got.at(-1), true);
+  if (wrong.length) say(wrong.join(" · "), true); else if (got.length) say(got.length === 1 ? `Imported ${deckOf(got[0])?.name}` : `Imported ${got.length} decks`);
+}
+/** Files dropped on `win` (this page, or the player's inside it) are imported, not played. */
+function takeDrops(win) {
+  const on = (type, fn) => win.addEventListener(type, (e) => { if (e.dataTransfer?.types.includes("Files")) { e.preventDefault(); e.stopImmediatePropagation(); fn(e); } }, true);
+  on("dragover", () => document.body.classList.add("dropping"));
+  on("dragleave", (e) => { if (!e.relatedTarget) document.body.classList.remove("dropping"); });
+  on("drop", (e) => { document.body.classList.remove("dropping"); bringIn([...e.dataTransfer.files]); });
+}
+if (store.can.create) {
+  $("#import").hidden = false;
+  $("#import").onclick = () => $("#file").click();
+  $("#file").onchange = async (e) => { const files = [...e.target.files]; e.target.value = ""; await bringIn(files); };
+  takeDrops(window);
+}
+
 /** Shows the deck chooser (a page below the overview) or goes back up to the overview. */
 function picking(on) {
   if (!current) on = true; // nothing chosen yet: the chooser is all there is
@@ -49,7 +127,7 @@ $("#back").onclick = () => picking(false);
 
 function render() {
   const q = find.value.trim().toLowerCase();
-  const hit = (d) => !q || d.id.toLowerCase().includes(q);
+  const hit = (d) => !q || `${d.id} ${d.name}`.toLowerCase().includes(q);
   list.innerHTML = groups.map((g) => {
     const decks = g.decks.filter(hit);
     if (q && !decks.length) return "";
@@ -61,7 +139,7 @@ function render() {
         data-id="${esc(d.id)}" title="${esc(d.path)}">${esc(d.name)}</a>`;
     }
     if (!rows && !g.missing) rows = `<div class="sub">no decks here</div>`;
-    const where = g.missing ? `missing: ${tilde(g.path)}` : g.kind === "decks" ? "listed on their own" : tilde(g.path);
+    const where = g.missing ? `missing: ${tilde(g.path)}` : g.kind === "browser" ? "kept in this browser" : g.kind === "decks" ? "listed on their own" : tilde(g.path);
     return `<section class="group${g.missing ? " missing" : ""}"><h3>${esc(g.name)} <small title="${esc(g.path ?? "")}">${esc(where)}</small></h3>${rows}</section>`;
   }).join("") || `<div class="sub">${q ? "nothing matches" : ""}</div>`;
 }
@@ -227,10 +305,10 @@ let frame;
 function show(id, push) {
   current = id;
   if (push) history.pushState(null, "", `?deck=${encodeURIComponent(id)}`);
-  const d = groups.flatMap((g) => g.decks).find((x) => x.id === id);
+  const d = deckOf(id);
   document.title = d ? `${d.name} · excalideck` : "excalideck library";
   $("#deck span").textContent = d?.name ?? id.split("/").pop().replace(/\.(excalidraw|deck)$/, "");
-  $("#present").disabled = !id;
+  $("#present").disabled = $("#more").disabled = !id;
   $("#edit").href = editorUrl(id);
   $("#empty").hidden = true;
   deck = null; paint(false);
@@ -239,7 +317,7 @@ function show(id, push) {
   frame.title = d?.name ?? id;
   frame.allow = "fullscreen";
   frame.src = playerUrl(id);
-  frame.onload = focusPlayer;
+  frame.onload = () => { if (store.can.create) takeDrops(frame.contentWindow); focusPlayer(); };
   stage.append(frame);
   picking(false);
   render();

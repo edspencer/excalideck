@@ -24,6 +24,8 @@
 //                           a new deck, with one empty slide unless it's given { path: text } and { name: Blob }.
 //                           Resolves to its id. Throws if it doesn't read as a deck
 //   rename(id, name), remove(id)
+//   exported(id, at)        a full copy of the deck was exported, as it was at `at` (which read() gives). list() then
+//                           gives each deck's `exported`, when that was, and `unexported`, how many changes since
 //
 // test/store.test.mjs runs the same checks against each store.
 import { ServerStore } from "./server.js";
