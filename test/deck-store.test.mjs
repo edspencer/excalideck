@@ -9,7 +9,7 @@ import { hashOf, readAll, recover, watchDeck, writeFiles, writeImage } from "../
 import { isDeckText } from "../src/store/rules.js";
 import { request } from "node:http";
 import { convertTarget } from "../cli/edit.mjs";
-import { createServer, isLocalHost, listen } from "../cli/server.mjs";
+import { answersTo, createServer, isLocalHost, listen } from "../cli/server.mjs";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -136,6 +136,21 @@ test("a library answers to this machine's names, a local proxy's among them, and
     for (const path of ["/api/decks", "/api/deck/a", "/deck/a", "/api/events/a", "/library/"]) assert.equal(await asHost(l, path, "evil.example"), 403, path);
     assert.equal(await asHost(l, "/api/deck/a", "excalideck.localhost"), 200);
     assert.equal(await asHost(l, "/api/health", "evil.example"), 200, "health answers anyone (SPEC §8)");
+  } finally { await l.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("a library given names answers to those too, and on the network to any IP address", async () => {
+  const names = ["decks.example"];
+  assert.equal(answersTo("Decks.Example:8080", { names }), true);
+  for (const host of ["evil.example", "x.decks.example", "decks.example.evil.example", "192.0.2.7", "", undefined]) assert.equal(answersTo(host, { names }), false, String(host));
+  for (const host of ["192.0.2.7:5190", "[2001:db8::1]:5190", "[2001:db8::1]", "localhost"]) assert.equal(answersTo(host, { network: true }), true, host);
+  for (const host of ["evil.example", "192.0.2.7.evil.example", "decks.example", "", undefined]) assert.equal(answersTo(host, { network: true }), false, String(host));
+  const dir = deckDir(), { server } = createServer({ root: ROOT, version: "0", library: { config: { folders: [], decks: [{ path: dir, name: "a" }] } }, allow: { names } });
+  const l = await listen(server, 0);
+  try {
+    assert.equal(await asHost(l, "/api/deck/a", "decks.example"), 200);
+    assert.equal(await asHost(l, "/api/deck/a", "evil.example"), 403);
+    assert.equal(await asHost(l, "/api/files/a", "decks.example", "PUT"), 403, "a page elsewhere still can't write");
   } finally { await l.close(); rmSync(dir, { recursive: true, force: true }); }
 });
 

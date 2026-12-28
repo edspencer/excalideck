@@ -1,10 +1,11 @@
 // The local server behind `excalideck serve`, and behind `render` and `record`. It serves the player from this
 // package, the deck being presented at /deck.excalidraw, and the two endpoints the CLI contract asks for
-// (SPEC §8): /api/health and /api/busy. Loopback only — see AGENTS.md.
+// (SPEC §8): /api/health and /api/busy. Loopback only, unless a library is told otherwise (--host; see AGENTS.md).
 //
 // `excalideck library` and `excalideck edit` are the same server with a library: the library page, the slide editor
 // and the player are three pages of one app at one address, and each names its deck in the URL as ?deck=<id>.
 import http from "node:http";
+import { isIP } from "node:net";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { isDeckDir, readDeckText } from "./deck-source.mjs";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
@@ -19,6 +20,10 @@ const MIME = {
 };
 
 export const HOST = "127.0.0.1";
+const EVERYWHERE = ["0.0.0.0", "::"];
+/** Is a listening address this machine's alone? */
+export const isLoopback = (host) => host === "localhost" || host === "::1" || /^127\./.test(host);
+const nameOf = (header) => String(header ?? "").toLowerCase().replace(/:\d+$/, "");
 
 /**
  * Is a Host header one of this machine's own names? `localhost`, a loopback address, or a name under `.localhost` (a
@@ -26,8 +31,17 @@ export const HOST = "127.0.0.1";
  * pointed its own name at 127.0.0.1 to read the decks (DNS rebinding).
  */
 export function isLocalHost(header) {
-  const host = String(header ?? "").toLowerCase().replace(/:\d+$/, "");
+  const host = nameOf(header);
   return ["127.0.0.1", "localhost", "[::1]"].includes(host) || /^([a-z0-9-]+\.)+localhost$/.test(host);
+}
+
+/**
+ * Does a library answer to this Host header? To this machine's own names, to the names it was given (`--allow-host`),
+ * and, if it listens on the network, to any IP address: a site that points its name here still sends its own name.
+ */
+export function answersTo(header, { names = [], network = false } = {}) {
+  const host = nameOf(header);
+  return isLocalHost(header) || names.includes(host) || (network && isIP(host.replace(/^\[(.*)\]$/, "$1")) > 0);
 }
 
 /**
@@ -40,6 +54,8 @@ export function isLocalHost(header) {
  *   folders named on the command line). / is the picker, /api/decks the list, /deck/<id> each deck, and /editor/ the
  *   slide editor (its routes are in edit.mjs).
  * @param {string} [o.editing] in library mode, the id of the deck / opens in the editor (`excalideck edit`)
+ * @param {{ names?: string[], network?: boolean }} [o.allow] in library mode, the names it answers to besides this
+ *   machine's own (answersTo)
  * @param {(line: string) => void} [o.log] told when the editor converts a deck or finishes a cut-off save
  */
 export function createServer(o) {
@@ -71,7 +87,7 @@ export function createServer(o) {
     // SPEC §8. Both must answer without auth; /api/busy must be cheap and must not walk the disk.
     if (p === "/api/health") return json(200, { ok: true, version: o.version });
     if (p === "/api/busy") return json(200, { busy: false, version: o.version, counts: {} });
-    if (o.library && !isLocalHost(req.headers.host)) return send(403, "text/plain", "forbidden");
+    if (o.library && !answersTo(req.headers.host, o.allow)) return send(403, "text/plain; charset=utf-8", "Excalideck doesn't answer to this name. To let it, start it with --allow-host <name>.");
     if (editors?.handle(req, res, p, url.searchParams)) return;
 
     if (o.library) {
@@ -130,13 +146,17 @@ export function createServer(o) {
   return { server, get inflight() { return inflight; } };
 }
 
-/** Listens on loopback. `port` 0 picks a free one; a port in use rejects with EADDRINUSE. */
-export function listen(server, port) {
+/**
+ * Listens on loopback, or on `host`. `port` 0 picks a free one; a port in use rejects with EADDRINUSE. `base` is an
+ * address that works from this machine, so it's loopback when listening everywhere.
+ */
+export function listen(server, port, host = HOST) {
   return new Promise((res, rej) => {
     server.once("error", rej);
-    server.listen(port, HOST, () => {
-      const actual = server.address().port;
-      res({ port: actual, base: `http://${HOST}:${actual}`, url: `http://${HOST}:${actual}/player/?file=/deck.excalidraw`,
+    server.listen(port, host, () => {
+      const actual = server.address().port, at = EVERYWHERE.includes(host) ? HOST : host;
+      const base = `http://${at.includes(":") ? `[${at}]` : at}:${actual}`;
+      res({ port: actual, base, url: `${base}/player/?file=/deck.excalidraw`,
         close: () => new Promise((done) => server.close(done)) });
     });
   });

@@ -23,6 +23,7 @@ examples/       snapline/build.mjs → snapline.excalidraw (the demo, a template
                 snapline-board/build.mjs (Snapline as a five-section talk with a board)
 hosted/         the hosted version: the same pages as static files, with decks in the visitor's browser. Built into
                 hosted/dist by `npm run build:hosted` (scripts/build-hosted.mjs); hosted/README.md
+Dockerfile      `excalideck library /decks` for a home server (website/src/content/docs/home-server.md)
 website/        the docs site, excalideck.edspencer.net (Astro + Starlight, its own package; website/README.md)
 brand/          the mark, favicons and social cards, all made by brand/generate.mjs (brand/README.md)
 ```
@@ -66,9 +67,9 @@ What excalideck does, beyond its own commands:
   but the command isn't written yet. `doctor` reports the update check as skipped rather than pretending. Adding it
   means copying the contract's `reference/update/`, then turning on the opt-in `update-*` checks in
   `cli-contract.json`. Until then: `npm install -g excalideck@latest`.
-- **`--host`.** `serve` listens on 127.0.0.1 only. A deck is read off this machine's disk and shown on this
-  machine's screen, and binding wider would need the allowed-host guard Localidraw has, for no use anyone has asked
-  for. The player sends nothing anywhere.
+- **`--host`, except on `library`.** Everything listens on 127.0.0.1. `library --host` is for a server in a home lab. It
+  has no login, and says so; it refuses any name it wasn't given with `--allow-host` (DNS rebinding). `serve`, `edit`
+  and `dev` are for the machine you're at. The player sends nothing anywhere.
 - **`busy` is never true.** Presenting holds nothing a restart would lose: the deck is read from disk on each
   request and nothing is written. `busy` answers `{ busy: false, counts: {} }` so scripts can ask every one of
   these tools the same question and get a straight answer.

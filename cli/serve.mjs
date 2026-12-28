@@ -6,7 +6,7 @@ import { relative } from "node:path";
 import { EXIT } from "../src/contract/exit-codes.js";
 import { removeRuntimeFile, writeRuntimeFile } from "../src/contract/runtime-file.js";
 import { waitForReady } from "../src/contract/health.js";
-import { createServer, HOST, listen } from "./server.mjs";
+import { createServer, HOST, isLoopback, listen } from "./server.mjs";
 import { home, NAME, ROOT, VERSION } from "./paths.mjs";
 
 export function openBrowser(url) {
@@ -17,15 +17,17 @@ export function openBrowser(url) {
 /**
  * Starts the server and keeps running. Resolves with an exit code if it ends there (a port in use), or undefined
  * once it's serving.
- * @param {object} o  deckFile, or library (and editing, the id of the deck to open in the editor), port, open, quiet, out, note (an extra stderr line, e.g. from `dev`)
+ * @param {object} o  deckFile, or library (and editing, the id of the deck to open in the editor), port, host and allow (a library's: where to listen, and the names it answers to), open, quiet, out, note (an extra stderr line, e.g. from `dev`)
  */
 export async function serveDeck(o) {
-  const { server } = createServer({ root: ROOT, version: VERSION, deckFile: o.deckFile, library: o.library, editing: o.editing, watch: true,
+  const host = o.host ?? HOST, network = !isLoopback(host);
+  const { server } = createServer({ root: ROOT, version: VERSION, deckFile: o.deckFile, library: o.library, editing: o.editing, watch: true, allow: { names: o.allow, network },
     log: (m) => process.stderr.write(`${NAME}: ${m}\n`) });
   let listening;
   try {
-    listening = await listen(server, o.port);
+    listening = await listen(server, o.port, host);
   } catch (err) {
+    if (err.code === "EADDRNOTAVAIL") return o.out.error(`${host} isn't an address of this machine (--host 0.0.0.0 is all of them)`);
     if (err.code !== "EADDRINUSE") throw err;
     return o.out.error(`port ${o.port} is in use: is excalideck already running? (try --port)`);
   }
@@ -48,7 +50,7 @@ export async function serveDeck(o) {
     const where = o.label ?? (rel && !rel.startsWith("..") ? rel : o.deckFile);
     process.stdout.write([
       o.editing ? `  editing ${where}` : o.library ? `  library of ${where}` : `  presenting ${where}`,
-      `  listening on ${HOST}:${port} (this machine only)`,
+      `  listening on ${host}:${port} (${network ? "the network: there's no login, so anyone who can reach it can read and change these decks" : "this machine only"})`,
       o.editing ? `  open ${url}` : "  → next · ← back · O overview · R replay · T/A other transitions · F full screen · ? keys",
       "",
     ].join("\n"));

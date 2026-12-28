@@ -71,6 +71,7 @@ export default defineConfig({
 					items: [
 						{ label: 'Presenting a deck', slug: 'presenting' },
 						{ label: 'Your deck library', slug: 'library' },
+						{ label: 'On a home server', slug: 'home-server' },
 						{ label: 'PNGs and video', slug: 'render-and-record' },
 					],
 				},
