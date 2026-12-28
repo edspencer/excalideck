@@ -7,12 +7,13 @@
 //   PUT  /api/files         { writes: { path: { base, text } } } → 200 { files } or 409 { stale, current }
 //   GET  /api/events        Server-Sent Events: `changed` with every file's hash, whenever the folder changes
 //   GET  /api/images/<name> an image from the deck's images/
+//   PUT  /api/images/<name> add one (an agenda card's picture): the body is the image's bytes
 //   POST /api/convert       convert the .excalidraw file into a new folder beside it, then edit that
 //   GET  /deck.excalidraw   the deck compiled from disk, for the player
 import { existsSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { readFileSync } from "node:fs";
-import { readAll, readImage, recover, watchDeck, writeFiles } from "./deck-store.mjs";
+import { readAll, readImage, recover, watchDeck, writeFiles, writeImage } from "./deck-store.mjs";
 import { isDeckDir, readDeck, writeDeck } from "../src/deck/node.js";
 import { toExcalidrawScene } from "../src/deck/compile.js";
 import { convert } from "../src/deck/convert.js";
@@ -86,6 +87,17 @@ export function createEditor({ start, version, log = () => {} }) {
         const r = writeFiles(state.dir, doc.writes || {});
         send(res, r.ok ? 200 : 409, r);
       }).catch((e) => send(res, 400, { error: e.message }));
+      return true;
+    }
+    if (p.startsWith("/api/images/") && req.method === "PUT") {
+      if (!state.dir) return send(res, 409, { error: "no deck folder yet" }), true;
+      const chunks = []; let size = 0, over = false;
+      req.on("data", (c) => { size += c.length; if (size > 20 * 1024 * 1024 + 1) over = true; else chunks.push(c); });
+      req.on("end", () => {
+        if (over) return send(res, 413, { error: "an image up to 20 MB" });
+        const r = writeImage(state.dir, decodeURIComponent(p.slice("/api/images/".length)), Buffer.concat(chunks));
+        send(res, r.ok ? 200 : r.status, r);
+      });
       return true;
     }
     if (p.startsWith("/api/images/")) {

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync, readFileSync, mkdirSync, existsSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { hashOf, readAll, recover, watchDeck, writeFiles, isDeckText } from "../cli/deck-store.mjs";
+import { hashOf, readAll, recover, watchDeck, writeFiles, isDeckText, writeImage } from "../cli/deck-store.mjs";
 import { createEditor, convertTarget } from "../cli/edit.mjs";
 import { createServer, listen } from "../cli/server.mjs";
 import { fileURLToPath } from "node:url";
@@ -123,5 +123,22 @@ test("an .excalidraw file is converted into a new folder beside it, and never wr
       assert.ok(deck.files["deck.exd"]);
       assert.equal(readFileSync(file, "utf8"), src, "the .excalidraw file is unchanged");
     } finally { editor.close(); await l.close(); }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("an uploaded card picture: only real images, never over another file, never outside images/", () => {
+  const dir = mkdtempSync(join(tmpdir(), "exd-img-"));
+  try {
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from("rest")]);
+    assert.deepEqual(writeImage(dir, "card.png", png), { ok: true, name: "card.png" });
+    assert.ok(readFileSync(join(dir, "images", "card.png")).equals(png));
+    assert.equal(writeImage(dir, "card.png", png).ok, true, "the same bytes again are fine");
+    assert.equal(writeImage(dir, "card.png", Buffer.concat([png, png])).status, 409, "a different picture of that name is refused");
+    assert.equal(writeImage(dir, "fake.png", Buffer.from("not a png")).status, 400);
+    assert.equal(writeImage(dir, "pic.svg", Buffer.from("<svg/>")).status, 400);
+    assert.equal(writeImage(dir, "../evil.png", png).status, 400);
+    assert.equal(writeImage(dir, ".hidden.png", png).status, 400);
+    assert.deepEqual(readdirSync(join(dir, "images")), ["card.png"], "no temporary file left behind");
+    assert.ok(readAll(dir).images["card.png"]);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

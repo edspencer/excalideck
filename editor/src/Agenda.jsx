@@ -57,7 +57,7 @@ function StylePreview({ deck, styleId, sig }) {
  * sel / setSel: the selected section; change(label, fn): one undoable write; act: the slide list's actions;
  * openSlide(order index); present(slide index); editBoard(); askDelete(section row).
  */
-export function Agenda({ deck: files, slides, rows, thumbs, sel, setSel, change, moveSection, openSlide, present, editBoard, askDelete, say, undo }) {
+export function Agenda({ deck: files, slides, rows, thumbs, sel, setSel, change, moveSection, openSlide, present, editBoard, askDelete, say, undo, upload }) {
   // a hand-arranged agenda (overview/focus/zoom lines) is read through the settings that say the same; the files only
   // change when you change something here
   const [deck, handMade] = useMemo(() => { if (!files.agenda?.legacy) return [files, null]; try { return [toSettings(files).deck, null]; } catch (e) { return [files, e.message]; } }, [files]);
@@ -177,7 +177,7 @@ export function Agenda({ deck: files, slides, rows, thumbs, sel, setSel, change,
         </div>}
         {sec && !sec.off && firstBox.get(sec.id) && !play && P > 0 &&
           <CardPop key={sec.id} deck={deck} files={files} plan={plan} c={cards.find((x) => x.id === sec.id)} box={firstBox.get(sec.id)} b={b} stage={stage} thumbs={thumbs}
-            close={() => setSel(null)} set={set} openSlide={openSlide} walkOn={walkOn} tick={tick} moveSection={moveSection} askDelete={askDelete} rows={rows} say={say} undo={undo} />}
+            close={() => setSel(null)} set={set} openSlide={openSlide} walkOn={walkOn} tick={tick} moveSection={moveSection} askDelete={askDelete} rows={rows} say={say} undo={undo} upload={upload} />}
       </div>
 
       <div className="ag-order" title="What the talk does, from the agenda to the last card">
@@ -208,7 +208,7 @@ function SkipSwitch({ s, set }) {
 }
 
 // a card's settings, next to it
-function CardPop({ deck, files, plan, c, box, b, stage, thumbs, close, set, openSlide, walkOn, tick, moveSection, askDelete, rows, say, undo }) {
+function CardPop({ deck, files, plan, c, box, b, stage, thumbs, close, set, openSlide, walkOn, tick, moveSection, askDelete, rows, say, undo, upload }) {
   if (!c || !stage.current) return null;
   const st = stage.current.getBoundingClientRect(), board = stage.current.querySelector(".board").getBoundingClientRect();
   const left0 = board.left - st.left + (box.x + box.w) * b + 10, fitsRight = left0 + 300 < st.width;
@@ -235,6 +235,9 @@ function CardPop({ deck, files, plan, c, box, b, stage, thumbs, close, set, open
         {refs.map(({ i, ref }, j) => <button key={ref} className={cur === ref ? "on" : ""} title={(deck.pictures.get(ref.split(":")[0])?.title ?? ref) + (j === 0 ? " (its first slide: the default)" : "")}
           onClick={() => cur !== ref && set("card picture", (d) => setSection(d, c.id, { picture: j === 0 && !ownImage ? null : ref }))}>{thumbs.get(i) ? <img src={thumbs.get(i)} alt="" /> : <span>{j + 1}</span>}</button>)}
         <button className={`up${cur === "none" ? " on" : ""}`} onClick={() => cur !== "none" && set("card picture", (d) => setSection(d, c.id, { picture: "none" }))}><span>None</span></button>
+        <label className="up upload" title="A picture of your own: PNG, JPEG, GIF or WebP. It goes in the deck's images/ folder.">
+          <input type="file" accept="image/png,image/jpeg,image/gif,image/webp" onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ""; if (!f) return; const name = await upload(f, c.title || c.id); if (name) set("card picture", (d) => setSection(d, c.id, { picture: name })); }} />
+          <span>Upload…</span></label>
       </div>
       <h5>Back to the agenda after it</h5>
       {last ? <p className="hint">It's the last item, so the talk doesn't come back.</p> : <>

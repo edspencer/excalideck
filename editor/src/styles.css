@@ -467,3 +467,7 @@ body:has(.splitter.active) iframe, body:has(.splitter.active) .excalidraw { poin
 .rp-pv .cpic img { max-width: 90px; max-height: 54px; }
 .hint.bad { color: #c92a2a; }
 .ov-comp span { position: absolute; top: -21px; left: -2px; background: var(--pink); color: #fff; font-size: 11.5px; font-weight: 600; padding: 2px 7px; border-radius: 5px; white-space: nowrap; }
+.ag-pop .pics label.upload { border: 2px dashed #d5d5df; border-radius: 5px; background: #fafafc; cursor: pointer; aspect-ratio: 16/9; font-size: 11.5px; color: var(--primary); }
+.ag-pop .pics label.upload:hover { border-color: var(--primary); }
+.ag-pop .pics label.upload input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.ag-pop .pics label.upload:focus-within { outline: 2px solid var(--primary); }

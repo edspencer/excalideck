@@ -595,6 +595,17 @@ export default function App() {
     if (r) { say(`Made “${r.name}”: ${r.made} shapes are copies of it now, looking the same.`, ["Undo", () => undoRedo("undo")]); setTab("comps"); }
   }
 
+  /** Put a picture in the deck's images/ (named after `base`, never over another), and load it. Returns its name. */
+  async function uploadImage(file, base) {
+    const ext = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp" }[file.type];
+    if (!ext) { say("Pick a PNG, JPEG, GIF or WebP picture", null, "bad"); return null; }
+    const stem = String(base).toLowerCase().normalize("NFKD").replace(/[^a-z0-9_-]+/g, "-").replace(/^[-_]+|-+$/g, "").slice(0, 60) || "card";
+    let name = `${stem}.${ext}`, k = 2; while (session.deck.images.has(name)) name = `${stem}-${k++}.${ext}`;
+    const r = await fetch(`/api/images/${encodeURIComponent(name)}`, { method: "PUT", headers: { "x-excalideck": "1", "content-type": file.type }, body: file });
+    if (!r.ok) { say(`Couldn't add the picture: ${(await r.json().catch(() => ({}))).error ?? r.status}`, null, "bad"); return null; }
+    await session.sync(); bump();
+    return name;
+  }
   /** Move a section and its slides before or after another one (the agenda page's drag and arrows). */
   function moveSection(fromId, toId, after) {
     const r = (id) => rows.find((x) => x.kind === "section" && x.section === id);
@@ -811,7 +822,7 @@ export default function App() {
           {vs && flash && vs.els.filter((x) => flash.ids.has(x.id)).map((x) => box(x, 6, "ov-agent", "Changed in the files"))}
           {c?.kind === "agenda" && deck && <Agenda deck={deck} slides={slides} rows={rows} thumbs={lineThumbs} sel={c.sel ?? null} setSel={(sel) => setCur((x) => (x?.kind === "agenda" ? { ...x, sel } : x))}
             change={change} moveSection={moveSection} openSlide={(j) => { const [slug, step] = parseRef(deck.order[j].ref); go({ kind: "slide", slug, step }); }}
-            present={presentAt} editBoard={() => go({ kind: "board" })} askDelete={(row) => act("del", row)} say={say} undo={() => undoRedo("undo")} />}
+            present={presentAt} editBoard={() => go({ kind: "board" })} askDelete={(row) => act("del", row)} say={say} undo={() => undoRedo("undo")} upload={uploadImage} />}
           {e?.readOnly && !e.agenda && <div className="ro-banner">
             <span>{c?.kind === "generated" ? "Made by Excalideck from the agenda board, so it isn't edited here." : ""}</span>
             {deck?.board && <button className="btn sm" onClick={() => go({ kind: "board" })}>Edit the board</button>}
