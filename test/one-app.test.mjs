@@ -133,6 +133,41 @@ test("a picture put on a slide is stored in the deck, and is there after a reloa
   } finally { await browser.close(); await l.close(); rmSync(dir, { recursive: true, force: true }); }
 });
 
+test("the library exports a deck folder as a zip that a browser store imports, by button and by dropping it", { skip }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "exd-app-"));
+  mkdirSync(join(dir, "talk.deck/slides"), { recursive: true });
+  writeFileSync(join(dir, "talk.deck/deck.exd"), "excalideck 1\nsize 1600x900\nbackground #ffffff\n\none\n");
+  writeFileSync(join(dir, "talk.deck/slides/one.exd"), 'slide "One <b>"\nrect b "Box" 100,100 400x200\n');
+  const { server } = createServer({ root: ROOT, version: "0.0.0", library: { config: { folders: [{ path: dir, name: "talks" }], decks: [] } } });
+  const l = await listen(server, 0), browser = await pw.chromium.launch();
+  try {
+    const page = await (await browser.newContext()).newPage();
+    await page.goto(`${l.base}/library/?deck=talks/talk.deck`);
+    assert.equal(await page.isVisible("#import"), false, "nothing to import into here");
+    const pick = async (p, label) => { await p.click("#more"); const [d] = await Promise.all([p.waitForEvent("download"), p.click(`#menu button:has-text("${label}")`)]); return d; };
+    const zipped = await pick(page, ".zip");
+    assert.equal(zipped.suggestedFilename(), "talk.deck.zip");
+    const path = join(dir, "talk.deck.zip"); await zipped.saveAs(path);
+    assert.equal((await pick(page, ".excalidraw")).suggestedFilename(), "talk.excalidraw");
+
+    const web = await (await hosted(browser)).newPage();
+    await web.goto(`${l.base}/library/`);
+    await web.setInputFiles("#file", path);
+    await web.waitForFunction(() => document.querySelector("#tree .row .t")?.textContent === "One <b>");
+    await web.waitForSelector("#stage iframe");
+    const bytes = readFileSync(path).toString("base64");
+    await web.waitForFunction(() => document.querySelector("#stage iframe").contentWindow.__deck?.count === 1);
+    await web.evaluate((b) => { // on the player, which would otherwise play it
+      const w = document.querySelector("#stage iframe").contentWindow, dt = new DataTransfer();
+      dt.items.add(new File([Uint8Array.from(atob(b), (c) => c.charCodeAt(0))], "again.zip"));
+      w.dispatchEvent(new w.DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true }));
+    }, bytes);
+    await web.waitForFunction(() => document.querySelectorAll("#list a.deck").length === 2);
+    await web.setInputFiles("#file", { name: "x.zip", mimeType: "application/zip", buffer: Buffer.from("no") });
+    await web.waitForFunction(() => /isn't a zip/.test(document.querySelector("#note").textContent));
+  } finally { await browser.close(); await l.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
 /** A context whose pages keep their decks in the browser, as the hosted pages do. */
 async function hosted(browser) {
   const context = await browser.newContext({ viewport: { width: 1300, height: 800 } });

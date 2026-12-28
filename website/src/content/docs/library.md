@@ -20,6 +20,9 @@ It's the same player as `serve`, with the same keys and the same live reload. Th
 and **Edit** opens it in the [slide editor](/editor/), in the same tab.
 <kbd>\\</kbd> shows or hides the sidebar, and <kbd>/</kbd> finds a deck by name.
 
+The **⋯** menu exports the deck: as a `.zip` of its deck folder, which is the whole deck, or as one `.excalidraw` file to
+open in Excalidraw. A deck that is an `.excalidraw` file already only has the second.
+
 ## The overview
 
 The overview is the deck's slides from top to bottom, nested like the slide sorter in Keynote or Google Slides:
