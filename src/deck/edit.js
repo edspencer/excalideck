@@ -17,6 +17,7 @@ import { compareSlide } from "./convert.js";
 
 export const SLIDE_FRAME = "excalideck-slide";
 const clone = (x) => structuredClone(x);
+const READABLE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 /** Where a compiled slide lives in the deck: { kind: "picture"|"board"|"agenda", slug, step }. */
 function locate(deck, ref) {
@@ -187,7 +188,8 @@ export function saveSlide(deck, opened, savedElements, { current, prefer } = {})
   const used = new Set(allIds(d, pic));
   const ren = (id) => report.renamed[id] ?? id;
   for (const e of saved) if (!baseById.has(e.id) && !origin[e.id]) {
-    const nid = uniq(slug(e.text ?? (e.kind === "text" ? "" : "")) || e.kind, used);
+    // an id that's already readable (an element saved once and renamed, or pasted from another slide) is kept
+    const nid = READABLE.test(e.id) && !used.has(e.id) ? (used.add(e.id), e.id) : uniq(slug(e.text ?? (e.kind === "text" ? "" : "")) || e.kind, used);
     report.renamed[e.id] = nid;
   }
   for (const e of expected === saved ? saved : [...saved, ...expected]) {

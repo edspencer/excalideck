@@ -357,7 +357,7 @@ async function cmdEdit(args) {
     return EXIT.FAILED;
   }
   const editor = createEditor({ start: target, version: VERSION, log: (m) => process.stderr.write(`${NAME}: ${m}\n`) });
-  return serveDeck({ deckFile: undefined, editor, label: relative(process.cwd(), target) || ".", port: parsed.values.port ?? DEFAULT_PORT,
+  return serveDeck({ deckFile: undefined, editor, label: ((r) => (!r ? "." : r.startsWith("..") ? target : r))(relative(process.cwd(), target)), port: parsed.values.port ?? DEFAULT_PORT,
     open: parsed.values.open === true, quiet: parsed.values.quiet === true, out });
 }
 
