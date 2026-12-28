@@ -3,13 +3,16 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { CaptureUpdateAction, Excalidraw } from "@excalidraw/excalidraw";
 import { Session } from "./session.js";
-import { outline, entryOf, refOf } from "./outline.js";
+import { outline, entryOf, refOf, rowFor } from "./outline.js";
 import { openScene, generatedScene, computeSave, filesToWrite, changedIds, PAGE, page } from "./editing.js";
 import { compileDeck, parseRef } from "../../src/deck/compile.js";
 import { fromScene, openSlide } from "../../src/deck/edit.js";
 import { addStep, deleteStep } from "../../src/deck/steps.js";
+import { addSlide, duplicateBlock, deleteRow, renameSlide, renameSection, moveBlock, shiftBlock, depthRange, addSection, deleteSection, slideFrom } from "../../src/deck/structure.js";
+import { explainAll } from "./words.js";
+import { Animate } from "./Animate.jsx";
 import { drawThumbs } from "./thumbs.js";
-import { Nav, VIEWS } from "./Nav.jsx";
+import { Nav, Menu, VIEWS } from "./Nav.jsx";
 import { Splitter, useWidth, useWindowWidth, CANVAS_MIN } from "./Splitter.jsx";
 import { I } from "./icons.jsx";
 
@@ -46,6 +49,12 @@ export default function App() {
   const [present, setPresent] = useState(null);
   const [recovery, setRecovery] = useState(null);
   const [showNew, setShowNew] = useState(true);
+  const [menu, setMenu] = useState(null); // { x, y, row }
+  const [renaming, setRenaming] = useState(null); // a row id
+  const [ask, setAsk] = useState(null); // a question in a dialog: { kind, ... }
+  const [tab, setTabRaw] = useState(() => localStorage.getItem("excalideck.editor.tab") || "style");
+  const setTab = (t) => { setTabRaw(t); localStorage.setItem("excalideck.editor.tab", t); };
+  const [playing, setPlaying] = useState(false);
   const api = useRef(null), wrap = useRef(), ed = useRef(null), pointer = useRef(false), timer = useRef(), chain = useRef(Promise.resolve());
   const curRef = useRef(cur); curRef.current = cur;
   const scopeRef = useRef(scope); scopeRef.current = scope;
@@ -122,20 +131,20 @@ export default function App() {
     await flush();
     setFlash(null);
     setCur(next);
-    if (next.kind === "slide") setChangedRows((s) => { const n = new Set(s); for (const r of rows) if (r.kind === "slide" && r.slug === next.slug) n.delete(r.id); return n; });
+    if (next.kind === "slide") setChangedRows((s) => { const n = new Set(s); for (const r of rows) if (r.strip?.some((m) => m.slug === next.slug)) n.delete(r.id); return n; });
   }
   function openRow(r) {
     if (r.kind === "slide") {
       const c = curRef.current;
-      if (c?.kind === "slide" && c.slug === r.slug) return; // already here (whichever step)
-      return go({ kind: "slide", slug: r.slug, step: r.firstStep });
+      if (c?.kind === "slide" && r.strip.some((m) => m.slug === c.slug && m.step === c.step)) return; // already here (whichever step)
+      return go({ kind: "slide", slug: r.strip[0].slug, step: r.strip[0].step });
     }
     if (r.kind === "agenda") return session.deck.board ? go({ kind: "board" }) : r.entries.length && go({ kind: "generated", entry: r.entries[0] });
     return go({ kind: "generated", entry: r.entries[0] });
   }
   const isCurrent = useCallback((r) => {
     const c = cur; if (!c) return false;
-    if (r.kind === "slide") return c.kind === "slide" && c.slug === r.slug && (c.step >= r.firstStep && c.step <= r.lastStep || !rows.some((x) => x !== r && x.slug === r.slug && c.step >= x.firstStep && c.step <= x.lastStep) && r === rows.find((x) => x.slug === r.slug));
+    if (r.kind === "slide") return c.kind === "slide" && rowFor(rows, c.slug, c.step) === r;
     if (r.kind === "agenda") return c.kind === "board" || (c.kind === "generated" && r.entries.includes(c.entry));
     return c.kind === "generated" && r.entries.includes(c.entry);
   }, [cur, rows]);
@@ -143,7 +152,7 @@ export default function App() {
   // ── saving ──
   const onChange = useCallback((els, as) => {
     const e = ed.current;
-    if (!e || e.readOnly) { trackView(els, as); return; }
+    if (!e || e.readOnly || e.previewing) { trackView(els, as); return; }
     if (guardPage(els)) return;
     const v = versum(els);
     if (v !== e.synced) {
@@ -179,12 +188,11 @@ export default function App() {
         : computeSave({ base: e.base, opened: e.opened, canvas, scope: scopeRef.current });
     } catch (err) { res = { saved: false, report: { conflicts: [err.message] } }; }
     if (!res.saved) {
-      const c = res.report.conflicts;
+      const c = res.report.conflicts, both = three && c.some((x) => /changed both|deleted here|deleted on disk/.test(x));
+      const words = explainAll(c, canvas);
       e.synced = v0; e.dirty = versum(a.getSceneElementsIncludingDeleted()) !== v0;
-      if (three && c.some((x) => /changed both|deleted here|deleted on disk/.test(x))) {
-        setClash({ conflicts: c });
-        setStatus({ kind: "clash", text: "Not saved: the same thing changed in the files and here" });
-      } else setStatus({ kind: "error", text: `Not saved: ${c.join("; ")}` });
+      setClash({ both, words, canvas });
+      setStatus({ kind: "clash", text: `Not saved: ${words}` });
       keepUnsaved(canvas, true);
       return;
     }
@@ -205,7 +213,7 @@ export default function App() {
       setClash(null);
       if (!changedMeanwhile) { const theirs = e.pendingFlash; load({ inPlace: true, select: mapSel(a.getAppState().selectedElementIds, renamed) }); if (theirs?.length) showFlash(theirs); }
       else { ed.current.external = true; schedule(); }
-    } else if (renamed.length && !changedMeanwhile) {
+    } else if ((renamed.length || res.report.reshaped) && !changedMeanwhile) {
       const keep = { ...ed.current };
       load({ inPlace: true, select: mapSel(a.getAppState().selectedElementIds, renamed) });
       Object.assign(ed.current, { base: keep.base, baseText: keep.baseText, basePrint: keep.basePrint, opened: keep.opened }); // the chip still covers the whole visit
@@ -244,7 +252,7 @@ export default function App() {
     const d = session.deck, c = curRef.current, e = ed.current;
     // which slides changed: mark them in the list
     const touched = new Set(ev.paths.filter((p) => p.startsWith("slides/")).map((p) => p.slice(7, -4)));
-    setChangedRows((s) => { const n = new Set(s); for (const r of outline(d, null)) if (r.kind === "slide" && touched.has(r.slug) && !(c?.kind === "slide" && c.slug === r.slug)) n.add(r.id); return n; });
+    setChangedRows((s) => { const n = new Set(s); for (const r of outline(d, null)) if (r.kind === "slide" && r.strip.some((m) => touched.has(m.slug)) && !(c?.kind === "slide" && r.strip.some((m) => m.slug === c.slug))) n.add(r.id); return n; });
     say(`Changed in the files: ${ev.paths.length > 3 ? plural(ev.paths.length, "file") : ev.paths.join(", ")}`, null, "agent");
     if (!c) return;
     // is the open slide still there?
@@ -268,6 +276,23 @@ export default function App() {
     ed.current.dirty = true;
     await save({ prefer });
   }
+  /** Put what's on the canvas on a slide of its own, after this one, and drop it here: nothing is lost either way. */
+  async function copyToNew() {
+    const a = api.current, e = ed.current, c = curRef.current; if (!a || !e || c?.kind !== "slide") return;
+    const els = fromScene(a.getSceneElements().filter((x) => x.id !== PAGE));
+    const d = session.deck, row = rowFor(rows, c.slug, c.step), atI = row ? row.end : d.order.length;
+    const title = `${d.pictures.get(c.slug)?.title ?? c.slug} (my version)`;
+    clearTimeout(timer.current); e.dirty = false; e.external = false; setClash(null);
+    const r = await change("copy my version to a new slide", (x) => slideFrom(x, { at: atI, depth: row ? row.level : 0, title, elements: els, seeds: d.seeds.get(refOf(c.slug, c.step)), size: d.pictures.get(c.slug)?.size }), (r) => at(r.ref));
+    if (r) { setStatus({ kind: "saved" }); localStorage.removeItem(STORE(session.name)); say(`Your version is on a new slide, “${title}”. The slide you were on is as the files have it.`, ["Undo", () => undoRedo("undo")]); }
+    else { e.dirty = true; setStatus({ kind: "clash", text: "Not saved" }); }
+  }
+  /** Drop what couldn't be saved: back to the files. */
+  function dropMine() {
+    setClash(null); clearTimeout(timer.current);
+    if (ed.current) { ed.current.dirty = false; ed.current.external = false; }
+    load({ inPlace: true }); setStatus({ kind: "saved" }); localStorage.removeItem(STORE(session.name));
+  }
 
   // ── undo and redo: writes of the files' earlier text ──
   async function undoRedo(dir) {
@@ -276,7 +301,7 @@ export default function App() {
     if (e?.dirty) {
       await flush();
       if (ed.current?.dirty && dir === "undo") { // it couldn't be saved: undo it on the canvas
-        load({ inPlace: true }); setClash(null); setStatus({ kind: "saved" }); localStorage.removeItem(STORE(session.name));
+        dropMine();
         return say("Undid your unsaved change");
       }
     }
@@ -296,7 +321,7 @@ export default function App() {
     load({ inPlace: true });
   }
 
-  // ── build steps ──
+  // ── build steps, and the talk's structure: each is one write of the files, so one undo ──
   async function writeDeck(next, label, meta = {}) {
     const files = filesToWrite({ disk: session.texts, baseText: session.texts, basePrint: session.printed(session.deck), outPrint: session.printed(next) });
     const w = await session.write(files, { label, ...meta });
@@ -304,26 +329,144 @@ export default function App() {
     bump();
     return true;
   }
+  /** Change the deck (fn: deck → { deck, ... }), with what to call it for undo; then show `then` (a place) or stay. */
+  async function change(label, fn, then) {
+    await flush();
+    if (ed.current?.dirty) return say("Not done: your change on this slide isn't saved yet", null, "bad");
+    let r; try { r = fn(session.deck); } catch (e) { say(`Can't ${label}: ${e.message}`, null, "bad"); return null; }
+    if (r.deck === session.deck || (r.moved === false)) return null;
+    if (!(await writeDeck(r.deck, label, { ref: refNow() }))) return null;
+    const c = curRef.current, d = session.deck;
+    const place = typeof then === "function" ? then(r, d) : then;
+    const stillThere = c?.kind === "slide" ? d.pictures.has(c.slug) && c.step <= d.pictures.get(c.slug).steps.length + 1 : c?.kind === "board" ? !!d.board : c?.kind === "generated" ? c.entry < d.order.length : false;
+    if (place) setCur(place);
+    else if (stillThere) load({ inPlace: true }); // the slide's file may have changed: start from it as it is now
+    else { const f = d.order.find((x) => x.ref); setCur(f ? { kind: "slide", slug: parseRef(f.ref)[0], step: parseRef(f.ref)[1] } : null); }
+    return r;
+  }
+  const at = (ref) => { const [slug, step] = parseRef(ref); return { kind: "slide", slug, step }; };
   async function newStep() {
     const c = curRef.current; if (c?.kind !== "slide") return;
-    await flush();
-    let r; try { r = addStep(session.deck, c.slug, c.step); } catch (e) { return say(`Can't add a step: ${e.message}`, null, "bad"); }
-    if (await writeDeck(r.deck, `add step ${c.step + 1}`, { ref: refOf(c.slug, c.step) })) {
-      setCur({ kind: "slide", slug: c.slug, step: c.step + 1 });
-      say(`Added step ${c.step + 1}, a copy of step ${c.step}. What you change here shows from step ${c.step + 1} on.`);
-      focusCanvas();
+    const row = rowFor(rows, c.slug, c.step), k = row ? row.strip.findIndex((m) => m.slug === c.slug && m.step === c.step) : 0;
+    const r = await change(`add step ${k + 2}`, (d) => addStep(d, c.slug, c.step), { kind: "slide", slug: c.slug, step: c.step + 1 });
+    if (r) { say(`Added step ${k + 2}, a copy of step ${k + 1}. What you change here shows from step ${k + 2} on.`); focusCanvas(); }
+  }
+  /** Delete one step of the open row: a step of its slide, or (in a series) a slide of its own. */
+  async function removeStep(m, k, row) {
+    const c = curRef.current; if (c?.kind !== "slide") return;
+    const pic = session.deck.pictures.get(m.slug), own = pic.steps.length === 0;
+    const label = `delete step ${k + 1}`, rest = row.strip.filter((x) => x !== m);
+    const stay = c.slug === m.slug && c.step === m.step ? rest[Math.min(k, rest.length - 1)] : { slug: c.slug, step: c.slug === m.slug && c.step > m.step ? c.step - 1 : c.step };
+    const r = await change(label, (d) => (own ? deleteRow(d, m.i, m.i + 1) : deleteStep(d, m.slug, m.step)),
+      () => (stay ? { kind: "slide", slug: stay.slug, step: stay.slug === m.slug && !own && stay.step > m.step ? stay.step - 1 : stay.step } : null));
+    if (r) say(`Deleted step ${k + 1}.${k < row.strip.length - 1 ? " The steps after it look as they did." : ""}`, ["Undo", () => undoRedo("undo")]);
+  }
+
+  // the slide list's actions: the same from the menu, the keys, and dragging
+  const sectionAbove = (i) => { for (let j = i; j >= 0; j--) if (session.deck.order[j].agenda?.kind === "zoom" && session.deck.order[j].depth === 0) return j; return -1; };
+  async function act(what, row) {
+    const d = session.deck; if (!row) return;
+    if (what === "new") {
+      // after a slide and what's under it; in a section, at its top; after the agenda, at the top of the first section
+      const firstSec = d.order.findIndex((e) => e.agenda?.kind === "zoom" && e.depth === 0);
+      const atI = row.kind === "slide" ? row.end : row.kind === "section" ? row.start + 1 : firstSec >= 0 ? firstSec + 1 : d.order.length;
+      const next = d.order[atI];
+      const depth = row.kind === "slide" ? row.level : next?.ref ? next.depth : sectionAbove(atI - 1) >= 0 ? 1 : 0;
+      const r = await change("add a slide", (x) => addSlide(x, { at: atI, depth }), (r) => at(r.ref));
+      if (r) { say("Added a slide", ["Undo", () => undoRedo("undo")]); setTimeout(() => setRenaming(`slide:${r.ref}`), 80); }
+    } else if (what === "dup" && row.kind === "slide") {
+      const kids = rows.filter((x) => x.start > row.start && x.start < row.end && x.kind === "slide").length;
+      const r = await change(`duplicate “${row.title}”`, (x) => duplicateBlock(x, row.start, row.end), (r) => at(r.refs[0]));
+      if (r) say(`Duplicated “${row.title}”${kids ? ` with the ${kids} slide${kids === 1 ? "" : "s"} under it` : ""}`, ["Undo", () => undoRedo("undo")]);
+    } else if (what === "del") {
+      if (row.kind === "section") return setAsk({ kind: "delsec", row, n: rows.filter((x) => x.kind === "slide" && x.start > row.start && x.start < row.end).length });
+      if (row.kind !== "slide") return say("The agenda is made from the board, so it stays. Take a section's slides out instead.", null, "bad");
+      const kids = rows.filter((x) => x.kind === "slide" && x.start > row.start && x.start < row.end).length;
+      const r = await change(`delete “${row.title}”`, (x) => deleteRow(x, row.start, row.entries.at(-1) + 1));
+      if (r) say(`Deleted “${row.title}”${kids ? `. The ${kids} slide${kids === 1 ? "" : "s"} under it moved up a level` : ""}`, ["Undo", () => undoRedo("undo")]);
+    } else if (what === "rename") setRenaming(row.id);
+    else if (what === "indent" || what === "outdent") {
+      if (row.kind !== "slide") return;
+      const [min, max] = depthRange(d.order, row.start), dep = d.order[row.start].depth, delta = what === "indent" ? 1 : -1;
+      if (dep + delta > max) return say("Can't indent further: it would have no slide to sit under");
+      if (dep + delta < min) return say(min ? "Already at the top of its section. To start a section, use New section above." : "Already at the top level");
+      await change(what, (x) => shiftBlock(x, row.start, row.end, delta));
+    } else if (what === "section") {
+      const atI = row.start >= 0 ? row.start : d.order.length;
+      const r = await change("add a section", (x) => addSection(x, { at: atI }), () => null);
+      if (r) { say("Added a section, with a card on the agenda board", ["Undo", () => undoRedo("undo")]); setTimeout(() => setRenaming(`section:${r.id}`), 80); }
     }
   }
-  async function removeStep(k) {
-    const c = curRef.current; if (c?.kind !== "slide") return;
-    await flush();
-    let r; try { r = deleteStep(session.deck, c.slug, k); } catch (e) { return say(`Can't delete step ${k}: ${e.message}`, null, "bad"); }
-    const n = session.deck.pictures.get(c.slug).steps.length + 1;
-    if (await writeDeck(r.deck, `delete step ${k}`, { ref: refOf(c.slug, c.step) })) {
-      const left = session.deck.pictures.get(c.slug).steps.length + 1, step = Math.min(left, k < c.step ? c.step - 1 : c.step);
-      if (step === c.step) load(); else setCur({ kind: "slide", slug: c.slug, step });
-      say(`Deleted step ${k}.${k < n ? " The steps after it look as they did." : ""}`, ["Undo", () => undoRedo("undo")]);
+  async function deleteSectionNow(row, slides) {
+    setAsk(null);
+    const r = await change(`delete “${row.title}”`, (x) => deleteSection(x, row.section, { slides }));
+    if (r) say(slides === "delete" ? `Deleted “${row.title}” and its slides` : `Deleted “${row.title}”. Its slides joined the section before`, ["Undo", () => undoRedo("undo")]);
+  }
+  async function rename(row, text) {
+    setRenaming(null);
+    const t = String(text ?? "").replace(/\s+/g, " ").trim();
+    if (!t || t === row.title) return;
+    if (row.kind === "slide") await change("rename", (x) => renameSlide(x, row.strip[0].slug, t));
+    else if (row.kind === "section") await change("rename", (x) => renameSection(x, row.section, t));
+  }
+  /** Drop `from` before or after `over`. A slide takes what's under it; a section takes its slides, between sections. */
+  async function moveRow(from, over, after, collapsed) {
+    if (!from || !over || from === over) return;
+    const d = session.deck;
+    let to, depth;
+    if (from.kind === "section") {
+      const secOf = (r) => { const k = rows.indexOf(r); for (let j = k; j >= 0; j--) if (rows[j].kind === "section") return rows[j]; return null; };
+      const s = over.kind === "section" ? over : secOf(over);
+      if (!s) { const first = rows.find((r) => r.kind === "section"); if (!first) return; to = first.start; }
+      else to = after || over !== s ? s.end : s.start;
+      depth = 0;
+    } else {
+      if (over.kind === "agenda") return say("Slides go in sections, under the agenda");
+      const into = after && over.kind === "section"; // just after a section's title: its first slide
+      const open = after && over.kind === "slide" && !collapsed?.has(over.id) && over.end > over.entries.at(-1) + 1; // onto a slide with slides under it, shown: its first
+      to = into ? over.start + 1 : open ? over.entries.at(-1) + 1 : after ? (over.kind === "return" ? over.start + 1 : over.end) : over.start;
+      if (to >= from.start && to <= from.end) return;
+      const before = to > from.start ? d.order.slice(0, to).filter((_, j) => j < from.start || j >= from.end) : d.order.slice(0, to);
+      const [min, max] = depthRange([...before, { depth: from.level }], before.length);
+      const want = into ? 1 : open ? (d.order[over.start].depth + 1) : over.kind === "slide" ? d.order[over.start].depth : from.level;
+      depth = Math.max(min, Math.min(max, want));
     }
+    const r = await change(`move “${from.title}”`, (x) => moveBlock(x, from.start, from.end, to, depth));
+    const n = from.end - from.start - from.entries.length;
+    if (r) say(`Moved “${from.title}”${n > 0 ? ` and the ${n} ${from.kind === "section" ? "slides in it" : "under it"}` : ""}`, ["Undo", () => undoRedo("undo")]);
+  }
+
+  // ── the Animate tab: a slide's or step's [tags] and timing line ──
+  function headOf(d, c) { const p = c?.kind === "slide" ? d?.pictures.get(c.slug) : null; return !p ? null : c.step === 1 ? p : p.steps[c.step - 2]; }
+  async function writeHead(patch) {
+    const c = curRef.current;
+    await change(patch.timing !== undefined ? "change the timing" : "change how it arrives", (d) => {
+      const x = { ...d, pictures: new Map(d.pictures) }, p = structuredClone(d.pictures.get(c.slug)); x.pictures.set(c.slug, p);
+      const h = c.step === 1 ? p : p.steps[c.step - 2];
+      if (patch.tags !== undefined) h.tags = patch.tags;
+      if (patch.timing !== undefined) { if (patch.timing) h.timing = patch.timing; else delete h.timing; }
+      return { deck: x };
+    });
+  }
+  /** Play the step's arrival on the canvas, then put everything back as it was (none of it is saved). */
+  function preview(list) {
+    const a = api.current, e = ed.current; if (!a || !e || playing) return;
+    const before = a.getSceneElementsIncludingDeleted(), byId = new Map(before.map((x) => [x.id, x]));
+    const timesOf = new Map();
+    for (const [id, t] of list) for (const x of before) if (x.id === id || x.id.startsWith(id + ".") || (x.containerId && (x.containerId === id || x.containerId.startsWith(id + ".")))) timesOf.set(x.id, t);
+    const sp = 1, dur = 0.45 * sp, end = Math.max(0, ...list.map((l) => l[1])) + dur + 0.4;
+    e.previewing = true; setPlaying(true);
+    const t0 = performance.now();
+    const frame = () => {
+      const t = (performance.now() - t0) / 1000;
+      if (t > end || !ed.current?.previewing) {
+        a.updateScene({ elements: before, captureUpdate: NEVER });
+        ed.current.synced = versum(a.getSceneElementsIncludingDeleted()); ed.current.previewing = false; setPlaying(false); return;
+      }
+      a.updateScene({ elements: before.map((x) => { const at = timesOf.get(x.id); if (at == null) return x; const k = Math.max(0, Math.min(1, (t - at) / dur)); return { ...x, opacity: Math.round(byId.get(x.id).opacity * k), version: x.version + 1 }; }), captureUpdate: NEVER });
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
   }
   function setScope(v) {
     if (v === scopeRef.current) return;
@@ -369,6 +512,16 @@ export default function App() {
       if (mod && k === "s") { e.preventDefault(); e.stopPropagation(); flush(); return; }
       if (mod && e.key === "Enter") { e.preventDefault(); e.stopPropagation(); startPresent(e.shiftKey); return; }
       if (e.altKey && !mod && /^Digit[1-4]$/.test(e.code)) { e.preventDefault(); e.stopPropagation(); setView(VIEWS[+e.code.slice(5) - 1][0]); return; }
+      const inTree = document.activeElement?.closest?.(".tree") && !typing(e.target) && !menu && !ask;
+      if (inTree) {
+        const r = rows.find(isCurrent);
+        const run = (what) => { e.preventDefault(); e.stopPropagation(); act(what, r); };
+        if ((e.key === "Enter" || e.key === "F2") && !mod) return run("rename");
+        if ((e.key === "Delete" || e.key === "Backspace") && !mod) return run("del");
+        if (e.key === "Tab" && !mod) return run(e.shiftKey ? "outdent" : "indent");
+        if (mod && k === "d") return run("dup");
+        if (mod && e.shiftKey && k === "n") return run("new");
+      }
       if (document.activeElement?.closest?.(".tree") && (e.key === "ArrowDown" || e.key === "ArrowUp") && !mod) {
         e.preventDefault(); e.stopPropagation();
         const ids = [...document.querySelectorAll(".tree [data-row]")].map((n) => n.dataset.row), here = ids.findIndex((id) => isCurrent(rows.find((r) => r.id === id) || {}));
@@ -379,7 +532,7 @@ export default function App() {
     addEventListener("keydown", on, true);
     // Keys pressed in the editor's own panels are theirs: don't let Excalidraw (listening on the document) move a
     // selected shape when you arrow through the slide list or a divider.
-    const fence = (e) => { if (e.target.closest?.(".nav, .insp-tabs, .splitter, .top, .steps, .dialog, .banner") && !e.target.closest(".excalidraw")) e.stopPropagation(); };
+    const fence = (e) => { if (e.target.closest?.(".nav, .insp, .splitter, .top, .steps, .dialog, .banner, .menu") && !e.target.closest(".excalidraw")) e.stopPropagation(); };
     document.body.addEventListener("keydown", fence);
     const unload = (e) => { if (ed.current?.dirty || status.kind === "saving") { e.preventDefault(); e.returnValue = ""; } };
     addEventListener("beforeunload", unload);
@@ -414,7 +567,7 @@ export default function App() {
   // ── the Style tab: Excalidraw's own style panel, docked in the inspector ──
   const styleable = !!vs && !ed.current?.readOnly && (vs.sel.length > 0 || vs.editing || !["selection", "hand", "eraser", "laser", "lasso"].includes(vs.tool));
   const slotRef = useRef(), [slot, setSlot] = useState(null), slotNow = useRef(null);
-  const showSlot = inspector && styleable;
+  const showSlot = inspector && styleable && tab === "style";
   useLayoutEffect(() => {
     const put = (v) => { const o = slotNow.current; if (o === v || (o && v && o.top === v.top && o.h === v.h)) return; slotNow.current = v; setSlot(v); };
     const el = slotRef.current;
@@ -425,33 +578,39 @@ export default function App() {
 
   // ── derived for display ──
   const c = cur, e = ed.current;
-  const pic = c?.kind === "slide" ? deck?.pictures.get(c.slug) : null, n = pic ? pic.steps.length + 1 : 0;
+  const pic = c?.kind === "slide" ? deck?.pictures.get(c.slug) : null;
   const row = rows.find(isCurrent);
+  const strip = c?.kind === "slide" && row?.strip ? row.strip : [];
+  const k = strip.findIndex((m) => m.slug === c?.slug && m.step === c?.step), n = strip.length;
+  const own = pic ? pic.steps.length + 1 : 0; // this slide's own steps, which a change can reach
   const sectionOf = (r) => { const k = rows.indexOf(r); for (let j = k; j >= 0; j--) if (rows[j].kind === "section") return rows[j]; return null; };
   const title = c?.kind === "slide" ? pic?.title ?? c.slug : c?.kind === "board" ? "Agenda board" : c?.kind === "generated" ? slides[c.entry]?.title : "";
-  const crumbs = [row && sectionOf(row)?.title, title, n > 1 ? `step ${c.step} of ${n}` : null].filter(Boolean);
+  const crumbs = [row && sectionOf(row)?.title, row?.kind === "slide" ? row.title : title, n > 1 ? `step ${k + 1} of ${n}` : null].filter(Boolean);
   const live = useMemo(() => {
-    if (!vs || !e || e.readOnly || n < 2) return [];
+    if (!vs || !e || e.readOnly || own < 2) return [];
     try { return changedIds(e.opened, { elements: vs.els.filter((x) => x.id !== PAGE && !x.isDeleted) }); } catch { return []; }
-  }, [vs?.ver, e?.opened, n]);
+  }, [vs?.ver, e?.opened, own]);
   const removedToo = useMemo(() => {
-    if (!vs || !e || e.readOnly || n < 2) return 0;
+    if (!vs || !e || e.readOnly || own < 2) return 0;
     const now = new Set(vs.els.filter((x) => !x.isDeleted).map((x) => x.id));
     return fromScene(e.opened.elements).filter((x) => !now.has(x.id)).length;
-  }, [vs?.ver, e?.opened, n]);
+  }, [vs?.ver, e?.opened, own]);
   const nChanged = live.length + removedToo;
-  const scopeOpts = !c || c.kind !== "slide" ? [] : c.step === n ? [["later", `Step ${c.step} only`], ["all", `All ${n} steps`]]
-    : c.step === 1 ? [["only", "Step 1 only"], ["later", `All ${n} steps`]]
-    : [["only", `Step ${c.step} only`], ["later", `Steps ${c.step}–${n}`], ["all", `All ${n} steps`]];
+  // a change reaches this slide's own steps (a series' other slides are files of their own)
+  const k0 = k - (c?.step ?? 1) + 1, sn = (j) => k0 + j; // a step of this slide, as numbered in the strip
+  const scopeOpts = !c || c.kind !== "slide" || own < 2 ? [] : c.step === own ? [["later", `Step ${sn(c.step)} only`], ["all", own === n ? `All ${own} steps` : `Steps ${sn(1)}–${sn(own)}`]]
+    : c.step === 1 ? [["only", `Step ${sn(1)} only`], ["later", own === n ? `All ${own} steps` : `Steps ${sn(1)}–${sn(own)}`]]
+    : [["only", `Step ${sn(c.step)} only`], ["later", `Steps ${sn(c.step)}–${sn(own)}`], ["all", own === n ? `All ${own} steps` : `Steps ${sn(1)}–${sn(own)}`]];
   const sc = scopeOpts.some(([v]) => v === scope) ? scope : "later";
   const prevIds = useMemo(() => {
-    if (c?.kind !== "slide" || c.step < 2 || !deck) return null;
-    try { return new Set(openSlide(deck, refOf(c.slug, c.step - 1)).elements.map((x) => x.id)); } catch { return null; }
-  }, [deck, c?.slug, c?.step]);
+    const p = k > 0 ? strip[k - 1] : null;
+    if (c?.kind !== "slide" || !p || !deck) return null;
+    try { return new Set(openSlide(deck, refOf(p.slug, p.step)).elements.map((x) => x.id)); } catch { return null; }
+  }, [deck, c?.slug, c?.step, k, strip[k - 1]?.slug]);
   const toView = (x, y) => [(x + vs.scrollX) * vs.zoom, (y + vs.scrollY) * vs.zoom];
   const bbox = (x) => { if (x.points) { const xs = x.points.map((p) => p[0] + x.x), ys = x.points.map((p) => p[1] + x.y); return [Math.min(...xs), Math.min(...ys), Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)]; } return [x.x, x.y, x.width, x.height]; };
   const box = (x, pad, cls, label) => { const [bx, by, bw, bh] = bbox(x), [vx, vy] = toView(bx, by); return <div key={cls + x.id} className={cls} style={{ left: vx - pad, top: vy - pad, width: bw * vs.zoom + 2 * pad, height: bh * vs.zoom + 2 * pad }}>{label && <span>{label}</span>}</div>; };
-  const stats = deck ? `${plural(rows.filter((r) => r.kind === "slide").length, "slide")} · ${plural(rows.filter((r) => r.kind === "section").length, "section")} · ${plural(rows.filter((r) => r.steps > 1).length, "build-up")}` : "";
+  const stats = deck ? `${plural(rows.filter((r) => r.kind === "slide").length, "slide")} · ${plural(rows.filter((r) => r.kind === "section").length, "section")} · ${plural(rows.filter((r) => r.kind === "slide" && r.steps > 1).length, "build-up")}` : "";
   const room = (other) => () => innerWidth - other - CANVAS_MIN;
 
   if (phase === "loading") return <div className="loading">Opening the deck…</div>;
@@ -473,7 +632,7 @@ export default function App() {
     <div className={`app${inspector ? "" : " no-insp"}${inspector && slot ? " dock-style" : " hide-style"}`}
       style={{ "--nav": `${navShown}px`, "--insp": `${insp}px`, ...(slot ? { "--st-top": `${slot.top}px`, "--st-h": `${slot.h}px` } : {}) }}>
       <header className="top">
-        <div className="deckcell"><span className="deckname" title={`Editing the deck folder ${session.name}`}>{session.name.replace(/\.deck$/, "")}</span></div>
+        <div className="deckcell"><span className="deckname" title={`Editing the deck folder ${session.name}`}>{deck?.title || session.name.replace(/\.deck$/, "")}</span></div>
         <div className="crumbs">{crumbs.map((t, i) => <span key={i} className={i === crumbs.length - 1 ? "last" : ""}>{t}</span>)}</div>
         <div className="hdr-toast" aria-live="polite">{toast && <div key={toast.id} className={`toast ${toast.kind}`} title={toast.text}>{toast.kind === "agent" && <span className="agent-dot" />}<span className="tx">{toast.text}</span>{toast.action && <button onClick={() => { toast.action[1](); setToastRaw(null); }}>{toast.action[0]}</button>}</div>}</div>
         <Status status={status} />
@@ -485,7 +644,9 @@ export default function App() {
         <button className="btn primary" onClick={() => startPresent(false)} title="Present from this slide (⌘⏎). From the start: ⇧⌘⏎">{I.play} Present</button>
       </header>
 
-      <Nav rows={rows} thumbs={thumbs} cur={cur} view={view} setView={setView} onOpen={openRow} changed={changedRows} stats={stats} isCurrent={isCurrent} />
+      <Nav rows={rows} thumbs={thumbs} cur={cur} view={view} setView={setView} onOpen={openRow} changed={changedRows} stats={stats} isCurrent={isCurrent}
+        onMenu={setMenu} onMove={moveRow} renaming={renaming} onRename={rename} onStartRename={(r) => setRenaming(r.id)} />
+      {menu && <Menu menu={menu} close={() => setMenu(null)} act={act} canSection={!!deck?.board} />}
       <Splitter side="left" label="Resize the slide list" width={navShown} setWidth={setNavW} def={NAV.def} min={NAV.min} max={NAV.max} room={room(insp)} />
 
       <main className="center">
@@ -496,21 +657,22 @@ export default function App() {
         </div>}
         {session.error && <div className="banner bad"><span>The deck's files don't read right now (someone may be half-way through editing them), so saving is paused. Your work stays here. <code>{session.error}</code></span></div>}
         {clash && <div className="banner clash" role="alert">
-          <span><b>Changed in the files while you were editing it.</b> {clash.conflicts.map((x) => x.replace(/ on disk/g, " in the files")).join("; ")}.</span>
-          <button className="btn sm" onClick={() => settle("mine")}>Keep mine</button>
-          <button className="btn sm" onClick={() => settle("theirs")}>Use the file's</button>
+          <span><b>{clash.both ? "Not saved: this slide changed in the files while you were editing it." : "Not saved."}</b> {clash.words}.</span>
+          {clash.both && <button className="btn sm" onClick={() => settle("mine")} title="Save what's here over what changed in the files">Keep mine</button>}
+          <button className="btn sm" onClick={clash.both ? () => settle("theirs") : dropMine} title="Show the slide as the files have it">{clash.both ? "Use the file's" : "Undo my change"}</button>
+          {c?.kind === "slide" && <button className="btn sm" onClick={copyToNew} title="Put what's here on a new slide after this one, and leave this one as the files have it">Copy mine to a new slide</button>}
         </div>}
         <div className="canvas" ref={wrap}>
           <Excalidraw excalidrawAPI={onApi} initialData={INITIAL} onChange={onChange} UIOptions={UI} />
-          {vs && c?.kind === "slide" && c.step > 1 && showNew && prevIds && vs.els.filter((x) => !x.isDeleted && x.id !== PAGE && !prevIds.has(x.id) && !(x.type === "text" && x.containerId)).map((x) => box(x, 4, "ov-new"))}
+          {vs && c?.kind === "slide" && k > 0 && showNew && prevIds && !playing && vs.els.filter((x) => !x.isDeleted && x.id !== PAGE && !prevIds.has(x.id) && !(x.type === "text" && x.containerId)).map((x) => box(x, 4, "ov-new"))}
           {vs && flash && vs.els.filter((x) => flash.ids.has(x.id)).map((x) => box(x, 6, "ov-agent", "Changed in the files"))}
           {e?.readOnly && <div className="ro-banner">
             <span>{c?.kind === "generated" ? "Made by Excalideck from the agenda board, so it isn't edited here." : ""}</span>
             {deck?.board && <button className="btn sm" onClick={() => go({ kind: "board" })}>Edit the board</button>}
           </div>}
-          {nChanged > 0 && c?.kind === "slide" && n > 1 && (
+          {nChanged > 0 && c?.kind === "slide" && own > 1 && (
             <div className="scope-chip" role="group" aria-label="Which steps your change reaches">
-              <span>{nChanged === 1 ? "1 change" : `${nChanged} changes`} on step {c.step}. Show {nChanged === 1 ? "it" : "them"} on:</span>
+              <span>{nChanged === 1 ? "1 change" : `${nChanged} changes`} on step {k + 1}. Show {nChanged === 1 ? "it" : "them"} on:</span>
               <div className="seg">{scopeOpts.map(([v, l]) => <button key={v} className={sc === v ? "on" : ""} aria-pressed={sc === v} onClick={() => setScope(v)}>{l}</button>)}</div>
             </div>)}
         </div>
@@ -518,16 +680,19 @@ export default function App() {
           <div className="steps">
             {n > 1 ? <>
               <span className="lbl">Build</span>
-              {Array.from({ length: n }, (_, j) => j + 1).map((j) => (
-                <div key={j} className={`step${j === c.step ? " on" : ""}`}>
-                  <button className="pick" onClick={() => { if (j !== c.step) go({ kind: "slide", slug: c.slug, step: j }); focusCanvas(); }} title={`Step ${j}${entryOf(deck, c.slug, j) < 0 ? " (not shown in the talk)" : ""}`} aria-label={`Step ${j}`} aria-current={j === c.step}>
-                    {thumbs.get(entryOf(deck, c.slug, j)) ? <img src={thumbs.get(entryOf(deck, c.slug, j))} alt="" /> : <span className="ph" />}<span className="no">{j}</span>
-                  </button>
-                  <button className="x" title={`Delete step ${j}`} aria-label={`Delete step ${j}`} onClick={() => removeStep(j)}>{I.close}</button>
-                </div>))}
-              <button className="step add" onClick={newStep} title={`Add a step after step ${c.step}`}>{I.plus}<span>Step</span></button>
+              {strip.map((m, j) => {
+                const here = j === k, img = thumbs.get(entryOf(deck, m.slug, m.step));
+                return (
+                  <div key={`${m.slug}:${m.step}`} className={`step${here ? " on" : ""}`}>
+                    <button className="pick" onClick={() => { if (!here) go({ kind: "slide", slug: m.slug, step: m.step }); focusCanvas(); }} title={`Step ${j + 1}${m.i < 0 ? " (not shown in the talk)" : ""}`} aria-label={`Step ${j + 1}`} aria-current={here}>
+                      {img ? <img src={img} alt="" /> : <span className="ph" />}<span className="no">{j + 1}</span>
+                    </button>
+                    <button className="x" title={`Delete step ${j + 1}`} aria-label={`Delete step ${j + 1}`} onClick={() => removeStep(m, j, row)}>{I.close}</button>
+                  </div>);
+              })}
+              <button className="step add" onClick={newStep} title={`Add a step after step ${k + 1}`}>{I.plus}<span>Step</span></button>
               <div className="sp" />
-              {c.step > 1 && <label className="shownew"><input type="checkbox" checked={showNew} onChange={(ev) => setShowNew(ev.target.checked)} /><span className="sw" />Outline what step {c.step} adds</label>}
+              {k > 0 && <label className="shownew"><input type="checkbox" checked={showNew} onChange={(ev) => setShowNew(ev.target.checked)} /><span className="sw" />Outline what step {k + 1} adds</label>}
             </> : <>
               <button className="btn ghost add-build" onClick={newStep}>{I.plus} Add build step</button>
               <span className="hint">Show this slide in steps. Each step keeps only what it adds or changes.</span>
@@ -538,12 +703,28 @@ export default function App() {
       {inspector && <Splitter side="right" label="Resize the inspector" width={insp} setWidth={setInspW} def={INSP.def} min={INSP.min} max={INSP.max} room={room(navShown)} />}
       {inspector && (
         <aside className="insp" aria-label="Inspector">
-          <div className="tabs insp-tabs" role="tablist"><button role="tab" aria-selected="true" className="on">Style</button></div>
-          {styleable ? <div className="style-slot" ref={slotRef} />
+          <div className="tabs insp-tabs" role="tablist">{[["style", "Style"], ["animate", "Animate"]].map(([t, l]) => (
+            <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>{l}</button>))}</div>
+          {tab === "animate" ? <div className="pane anim">
+              {c?.kind === "slide" && headOf(deck, c) ? <Animate head={headOf(deck, c)} stepNo={k >= 0 ? k + 1 : c.step} els={vs?.els} prevIds={prevIds} write={writeHead} preview={preview} playing={playing} readOnly={!!e?.readOnly} />
+                : <p className="hint">{c?.kind === "board" ? "The agenda board's cards zoom to their sections; it has no arrival of its own to set." : "Made by Excalideck from the agenda board, so its animation is set there."}</p>}
+            </div>
+            : styleable ? <div className="style-slot" ref={slotRef} />
             : <div className="pane"><p className="hint">{e?.readOnly ? "This slide is made for you, so there's nothing to style here." : "Select something on the slide, or pick a drawing tool, to set its colour, stroke and text."}</p>
                 {e && !e.readOnly && <SaveNote status={status} />}</div>}
         </aside>)}
 
+      {ask?.kind === "delsec" && <div className="dialog-back" onMouseDown={(ev) => { if (ev.target === ev.currentTarget) setAsk(null); }}>
+        <div className="dialog" role="dialog" aria-labelledby="ds-h" onKeyDown={(ev) => { if (ev.key === "Escape") { ev.stopPropagation(); setAsk(null); } }}>
+          <h3 id="ds-h">Delete the section “{ask.row.title}”?</h3>
+          <p className="hint">{ask.n ? `It has ${plural(ask.n, "slide")}. Keep them, and they join the section before it; or delete them with it.` : "It has no slides of its own."} Its card leaves the agenda board. You can undo this.</p>
+          <div className="acts">
+            <button className="btn ghost" onClick={() => setAsk(null)}>Cancel</button>
+            {ask.n > 0 && <button className="btn" onClick={() => deleteSectionNow(ask.row, "delete")}>Delete the slides too</button>}
+            <button className="btn primary" autoFocus onClick={() => deleteSectionNow(ask.row, "keep")}>{ask.n ? "Keep the slides" : "Delete it"}</button>
+          </div>
+        </div>
+      </div>}
       {present && <Present frame={present.frame} onEnd={endPresent} />}
     </div>
   );
