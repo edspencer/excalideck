@@ -114,6 +114,9 @@ export function outline(slides) {
   return { roots, nodes, split: [...runs].filter(([, c]) => c > 1).map(([id]) => id) };
 }
 
+/** A usable `delay`: milliseconds, 0 or more. */
+export const okDelay = (v) => typeof v === "number" && Number.isFinite(v) && v >= 0;
+
 function makeItem(e, fx, fy, label, z, files, opts) {
   const it = {
     id: e.id, type: e.type, z, x: e.x - fx, y: e.y - fy, w: e.width, h: e.height, angle: e.angle || 0,
@@ -126,10 +129,14 @@ function makeItem(e, fx, fy, label, z, files, opts) {
   //   grid       draw a grid of this cell size inside a rectangle (gridColor: its line colour)
   //   saturation 0 = greyscale … 1 = full colour, for images
   //   order      arrive earlier (lower) or later (higher) than reading order; default 0
+  //   delay      arrive this many ms after the slide's entrances begin (scaled by its speed), in place of the
+  //              automatic stagger. Arrows still wait for the shapes they join; in a zoom, the shape waits for the
+  //              camera to stop and then appears where it is
   const cd = e.customData?.excalideck || {};
   if (cd.grid > 0) { it.grid = cd.grid; it.gridColor = cd.gridColor || "rgba(255,255,255,0.08)"; }
   if (cd.saturation != null) it.sat = clamp01(cd.saturation);
   if (Number.isFinite(cd.order)) it.order = cd.order;
+  if (cd.delay != null) { if (okDelay(cd.delay)) it.delay = cd.delay; else it.badDelay = cd.delay; } // check warns
   if (label) it.label = { id: label.id, text: label.text, fs: label.fontSize, fam: label.fontFamily, align: label.textAlign,
     valign: label.verticalAlign, color: label.strokeColor, lh: label.lineHeight || 1.25, op: (label.opacity ?? 100) / 100 };
   switch (e.type) {

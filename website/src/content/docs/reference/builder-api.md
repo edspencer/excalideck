@@ -71,6 +71,7 @@ on editing in Excalidraw. [Transitions](/transitions/) describes the options.
 |---|---|
 | `key` | match this shape across slides by this name, rather than by its label ([Matching by key](/matching/#matching-by-key)) |
 | `order` | when it arrives on a slide: lower comes before the left-to-right order, higher after. Default `0` |
+| `delay` | when it arrives, in milliseconds from when the slide's new shapes start to come in, instead of the automatic stagger. `0` is the first moment ([Timing each entrance](/transitions/#timing-each-entrance)) |
 
 ### `f.box(label, options)`
 
@@ -116,6 +117,7 @@ A region with the same label as a box on the slide before is what that box [grow
 | `strokeWidth`, `dashed`, `opacity` | |
 | `both` | an arrowhead at each end |
 | `none` | no arrowhead |
+| `delay` | when it arrives, in ms, like a shape's `delay`. It still waits for both of its shapes |
 
 ## `deck.board(options)`
 

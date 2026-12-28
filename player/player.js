@@ -107,23 +107,36 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
       else if (p.a) Object.assign(p, mode === "fade" ? { kind: "exit", t0: 0, dur: 500 * sp } : Z ? { kind: "exit", t0: M0, dur: MD } : { kind: "exit", t0: 0, dur: 450 * sp });
       else { p.kind = p.spawn ? "spawn" : "enter"; enters.push(p); }
     }
-    if (mode === "fade") for (const p of enters) Object.assign(p, { t0: 380 * sp, dur: 520 * sp });
-    else if (Z) for (const p of enters) Object.assign(p, p.spawn ? { t0: M0, dur: MD } : { t0: M0 + 60 * sp, dur: MD });
-    else {
+    // a `delay` (ms from when the slide's entrances begin, scaled by speed) replaces the automatic timing, even with
+    // [nostagger]. In a zoom, a delayed shape doesn't ride the camera: it waits for it to stop, then appears in place
+    const delay = (p) => (p.b.delay ?? 0) * sp;
+    // ...and an arrow never arrives before the shapes it joins (`ready`: when each one is there)
+    const waitFor = (ready) => { for (const p of enters) if (p.b.pts) {
+      const t = Math.max(...[p.b.startId, p.b.endId].map((id) => ready.get(id) ?? 0));
+      if (t > p.t0) Object.assign(p, Z ? { kind: "enter", t0: t, dur: 450 * sp, settled: true } : { t0: t });
+    } };
+    if (mode === "fade") {
+      for (const p of enters) Object.assign(p, { t0: 380 * sp + delay(p), dur: 520 * sp });
+      waitFor(new Map(enters.map((p) => [p.b.id, p.t0])));
+    } else if (Z) {
+      for (const p of enters) Object.assign(p, p.b.delay != null ? { kind: "enter", t0: M0 + MD + delay(p), dur: 560 * sp, settled: true }
+        : p.spawn ? { t0: M0, dur: MD } : { t0: M0 + 60 * sp, dur: MD });
+      waitFor(new Map(enters.filter((p) => p.settled).map((p) => [p.b.id, p.t0 + p.dur * 0.7])));
+    } else {
       const reading = (p) => { const s = p.sb; const c = s.pts ? s.pts.reduce((m, q) => [m[0] + q[0] / s.pts.length, m[1] + q[1] / s.pts.length], [0, 0]) : center(s); return c[0] + c[1] * 0.35; };
       enters.sort((x, y) => (x.b.order || 0) - (y.b.order || 0) || reading(x) - reading(y));
       // a backdrop (a shape covering most of the slide, like a board background) comes in first, with a plain fade
       const backdrop = (p) => !p.b.pts && p.b.type !== "text" && p.b.w * p.b.h >= 0.8 * B.w * B.h;
       const shapes = enters.filter((p) => !p.b.pts && !backdrop(p)), lines = enters.filter((p) => p.b.pts);
       const base0 = hasMorph ? 650 * sp : 120 * sp, backs = enters.filter(backdrop);
-      backs.forEach((p) => Object.assign(p, { t0: base0, dur: 600 * sp, backdrop: true }));
+      backs.forEach((p) => Object.assign(p, { t0: base0 + delay(p), dur: 600 * sp, backdrop: true }));
       const base = base0 + (backs.length ? 250 * sp : 0);
       const gap = stagger ? Math.min(110, 1300 / Math.max(1, shapes.length)) * sp : 0;
       const dShape = (appear === "draw" ? 950 : 560) * sp, dLine = (appear === "draw" ? 650 : 450) * sp;
-      shapes.forEach((p, i) => Object.assign(p, { t0: base + i * gap, dur: p.spawn ? 800 * sp : dShape }));
+      shapes.forEach((p, i) => Object.assign(p, { t0: base + (p.b.delay != null ? delay(p) : i * gap), dur: p.spawn ? 800 * sp : dShape }));
       const ready = new Map(shapes.map((p) => [p.b.id, p.t0 + p.dur * 0.7]));
       lines.forEach((p, i) => {
-        const own = base + (i * gap) / 2;
+        const own = base + (p.b.delay != null ? delay(p) : (i * gap) / 2); // and never before the shapes it joins
         const deps = [p.b.startId, p.b.endId].map((id) => ready.get(id) ?? 0);
         Object.assign(p, { t0: Math.max(own, ...deps), dur: p.spawn ? 700 * sp : dLine });
       });
@@ -149,7 +162,7 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
     if (p.kind === "morph") { out.st = lerpState(p.sa, p.sb, e, p.eq); out.mix = e; return out; }
     if (p.kind === "spawn") { out.st = lerpState(p.sa, p.sb, e, p.eq); out.st.op *= clamp(u * 3); return out; }
     const st0 = p.kind === "exit" ? p.sa : p.sb;
-    if (tr.Z) {
+    if (tr.Z && !p.settled) {
       const Z = tr.Z;
       // zooming in: the rest flies off-screen, so fade early; zooming out: detail shrinks home, so fade late
       const [f0, f1] = Z.s > 1 ? [0.15, 0.55] : [0.5, 0.4];
@@ -274,6 +287,7 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
     return p;
   }
 
+  const FILL_EVENODD = new Set(["curve", "polygon", "path"]);
   function paint(drawable, strokeC, fillC, prog, fillA, dash) {
     const o = drawable.options;
     for (const set of drawable.sets) {
@@ -282,7 +296,9 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
         ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.stroke(opsToPath(set.ops, prog));
       } else if (fillA > 0) {
         ctx.save(); ctx.globalAlpha *= fillA; ctx.setLineDash([]);
-        if (set.type === "fillPath") { ctx.fillStyle = fillC; ctx.fill(opsToPath(set.ops), "evenodd"); }
+        // rough.js's own rule, which Excalidraw uses: a solid ellipse fill is two overlapping loops, so evenodd would
+        // cancel it out, while a closed line that crosses itself leaves holes, as it does in Excalidraw
+        if (set.type === "fillPath") { ctx.fillStyle = fillC; ctx.fill(opsToPath(set.ops), FILL_EVENODD.has(drawable.shape) ? "evenodd" : "nonzero"); }
         else { ctx.strokeStyle = fillC; ctx.lineWidth = o.fillWeight > 0 ? o.fillWeight : o.strokeWidth / 2; ctx.stroke(opsToPath(set.ops)); }
         ctx.restore();
       }

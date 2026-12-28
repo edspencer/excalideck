@@ -48,6 +48,24 @@ How shapes that weren't on the previous slide arrive. They come in left to right
 
 `excalideck check` shows a slide's speed next to its transition when it isn't the usual one, as `×1.6` or `×0.8`.
 
+## Timing each entrance
+
+The automatic stagger is quick: new shapes arrive at most a tenth of a second apart. To build a list at your own pace,
+give each item a **delay**, in milliseconds from when the slide's new shapes start to come in. Bullets half a second
+apart, with a second between groups, are `0, 500, 1000`, then `2000, 2500`. In a script it's an option,
+`f.text("First point", { y: 200, delay: 0 })`; in Excalidraw it's `customData.excalideck.delay` on the element. It
+has to be a number, 0 or more: anything else is ignored, and `excalideck check` warns about it.
+
+- A delay replaces the automatic timing for that shape. Shapes without one keep it, so you can time just a few.
+- It's scaled by the slide's speed: a delay of 1000 on a `slow` slide is 1.6 seconds.
+- It counts from the start of the slide's entrances, not from the shape before it, so delays don't add up. Matched
+  shapes morph and old ones leave as usual.
+- `nostagger` and `fade` still honour delays: they only change the shapes that don't have one.
+- An arrow can have a delay too, but never arrives before both the shapes it joins. An arrow without one waits for
+  them as usual, so an arrow to a delayed shape comes in after it.
+- In a `zoom`, the camera moves first. A delayed shape doesn't fly in with it: it waits for the camera to stop, then
+  appears in place, its delay counted from then.
+
 ## Drift
 
 `drift` (the tag, or `drift: true` in a script) gives a slide a slow push-in and sway while it's on screen, like a

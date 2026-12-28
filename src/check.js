@@ -48,6 +48,7 @@ export function check(data) {
     }
 
     for (const it of s.items) {
+      if ("badDelay" in it) push(issues, "warn", `${describe(it)}: customData.excalideck.delay is ${JSON.stringify(it.badDelay)}, so it's ignored: use milliseconds, 0 or more`);
       // inside the frame?
       const r = it.pts ? bboxPts(it.pts) : rect(it);
       if (!s.view && (r.x < -2 || r.y < -2 || r.x + r.w > s.w + 2 || r.y + r.h > s.h + 2)) push(issues, "warn", `${describe(it)} sticks out of the frame`);
