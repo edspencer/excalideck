@@ -257,7 +257,7 @@ function CardPop({ deck, files, plan, c, box, b, stage, thumbs, close, set, open
     </div>
   );
 }
-const imageUrl = (deck, name) => deck.images.get(name)?.dataURL ?? `/api/images/${encodeURIComponent(name)}`;
+const imageUrl = (deck, name) => deck.images.get(name)?.dataURL;
 
 function OffPop({ s, close, set, askDelete, rows }) {
   const row = rows.find((r) => r.kind === "section" && r.section === s.id);

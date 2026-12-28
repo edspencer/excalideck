@@ -6,13 +6,15 @@
 player/         the presenter: index.html + player.js (ES module, canvas + rough.js), fonts, vendor
 library/        the deck library page (`excalideck library`): the player in an iframe, with the deck's overview (and a
                 deck chooser below it) in a sidebar. The two talk by postMessage: deck, slide, thumb, go
+editor/         the slide editor (React + Excalidraw), built by `npm run build:editor` into editor/dist. It, the library
+                and the player are pages of one app at one address, each naming its deck as ?deck=<library id>
 src/scene.js    shared by player and CLI: load .excalidraw → slides, element keys, match() between slides
 src/check.js    layout lint + transition report (pure Node)
 src/metrics.js  measured glyph widths for the bundled fonts, so Node can size text without a canvas
 src/contract/   files copied from cli-contract (see below) — don't edit them except to re-copy
 lib/            the builder library (Deck / Frame)
-cli/            the `excalideck` command: main.mjs (parsing + dispatch), serve, server, library (config.json), media,
-                doctor, paths
+cli/            the `excalideck` command: main.mjs (parsing + dispatch), serve, server, library (config.json), edit (the
+                editor's routes), deck-store (safe writes to a deck folder), media, doctor, paths
 skills/         the Claude Code skill (SKILL.md + api.md), the main way people use this
 examples/       snapline/build.mjs → snapline.excalidraw (the demo, a template, and `serve`'s fallback);
                 board/build.mjs → board.excalidraw (the topic-board demo);

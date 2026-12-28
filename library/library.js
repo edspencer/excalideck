@@ -3,18 +3,18 @@
 // ~/.excalideck/config.json, is a page below it: click the deck's name to get there. The URL is
 // /library/?deck=<id>, so a deck in the library has a link of its own.
 //
-// The player is an iframe on /player/?file=/deck/<id>&watch, the same page `excalideck serve` shows, so presenting from
+// The player is an iframe on /player/?deck=<id>&watch, the same page `excalideck serve` shows, so presenting from
 // here is presenting. It tells this page which slides the deck has and which one is showing, draws the thumbnails,
-// and goes to a slide when asked (all by postMessage). Editing, when it comes, swaps that iframe for an editor on the
-// same id, and the overview stays beside it.
+// and goes to a slide when asked (all by postMessage). Edit goes to the
+// slide editor, /editor/?deck=<id>: the same app, another page.
 import { outline } from "../src/scene.js";
 
 const $ = (s) => document.querySelector(s);
 const stage = $("#stage"), list = $("#list"), find = $("#find"), tree = $("#tree");
 let groups = [], current = new URLSearchParams(location.search).get("deck");
 
-const enc = (id) => id.split("/").map(encodeURIComponent).join("/");
-const playerUrl = (id) => `/player/?file=${encodeURIComponent(`/deck/${enc(id)}`)}&watch`;
+const playerUrl = (id) => `/player/?deck=${encodeURIComponent(id)}&watch`;
+const editorUrl = (id) => `/editor/?deck=${encodeURIComponent(id)}`;
 const HOME = /^\/(Users|home)\/[^/]+(?=\/|$)/;
 const tilde = (p) => (p ? p.replace(HOME, "~") : p);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -32,19 +32,6 @@ if (stored(CLOSED)) document.body.classList.add("closed");
 for (const b of document.querySelectorAll(".close")) b.onclick = () => setOpen(false);
 $("#open").onclick = () => setOpen(true);
 $("#present").onclick = () => current && open(playerUrl(current), "_blank");
-// Edit: the slide editor on this deck, in a tab of its own (a deck folder opens as it is; an .excalidraw file is
-// offered a conversion to a deck folder beside it first, which then shows up in the library too)
-$("#edit").onclick = async () => {
-  if (!current) return;
-  const tab = open("", "_blank"); // now, while it's still the click: a tab opened after the await would be blocked
-  try {
-    const r = await fetch(`/api/edit/${enc(current)}`, { method: "POST", headers: { "x-excalideck": "1" } });
-    const doc = await r.json();
-    if (!r.ok) throw new Error(doc.error || r.statusText);
-    if (tab) tab.location = doc.url; else location.href = doc.url;
-  } catch (err) { tab?.close(); alert(`Can't open the editor: ${err.message}`); }
-};
-
 /** Shows the deck chooser (a page below the overview) or goes back up to the overview. */
 function picking(on) {
   if (!current) on = true; // nothing chosen yet: the chooser is all there is
@@ -239,7 +226,8 @@ function show(id, push) {
   const d = groups.flatMap((g) => g.decks).find((x) => x.id === id);
   document.title = d ? `${d.name} · excalideck` : "excalideck library";
   $("#deck span").textContent = d?.name ?? id.split("/").pop().replace(/\.(excalidraw|deck)$/, "");
-  $("#present").disabled = $("#edit").disabled = !id;
+  $("#present").disabled = !id;
+  $("#edit").href = editorUrl(id);
   $("#empty").hidden = true;
   deck = null; paint(false);
   frame?.remove();

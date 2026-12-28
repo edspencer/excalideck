@@ -3,6 +3,7 @@
 // compare-and-swap, and comes back as the new text. Undo and redo are writes too.
 import { parseDeck, printDeck } from "../../src/deck/deck.js";
 
+const enc = (id) => id.split("/").map(encodeURIComponent).join("/");
 const H = { "content-type": "application/json", "x-excalideck": "1" };
 const toDataURL = (blob) => new Promise((ok, fail) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = fail; r.readAsDataURL(blob); });
 
@@ -13,11 +14,21 @@ export class Session {
   on(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
   emit(ev) { for (const fn of this.listeners) fn(ev); }
 
-  /** Read the deck. Resolves to { convert } when the editor was started on an .excalidraw file. */
+  /** `id` is the deck's, as the library lists it. `key` is its folder's own, for what this browser keeps about it. */
+  constructor(id) { this.id = id; this.key = id; }
+  api(what) { return `/api/${what}/${enc(this.id)}`; }
+  imageApi(name) { return `${this.api("images")}?name=${encodeURIComponent(name)}`; }
+  async read() {
+    const r = await fetch(this.api("deck"), { cache: "no-store" }), doc = await r.json();
+    if (!r.ok) throw new Error(doc.error || r.statusText);
+    return doc;
+  }
+
+  /** Read the deck. Resolves to { convert } when it's an .excalidraw file. */
   async load() {
-    const doc = await (await fetch("/api/deck", { cache: "no-store" })).json();
+    const doc = await this.read();
     if (doc.convert) return { convert: doc.convert };
-    this.name = doc.name;
+    this.name = doc.name; this.key = doc.key;
     this.take(doc.files);
     await this.loadImages(doc.images);
     this.parse();
@@ -30,7 +41,7 @@ export class Session {
   async loadImages(sigs = {}) {
     for (const [name, sig] of Object.entries(sigs)) {
       if (this.imageSig[name] === sig) continue;
-      const blob = await (await fetch(`/api/images/${encodeURIComponent(name)}`, { cache: "no-store" })).blob();
+      const blob = await (await fetch(this.imageApi(name), { cache: "no-store" })).blob();
       this.images.set(name, { mimeType: blob.type, dataURL: await toDataURL(blob) });
       this.imageSig[name] = sig;
     }
@@ -44,10 +55,32 @@ export class Session {
   /** The files this deck prints as: what a change is compared against. */
   printed(deck = this.deck) { return printDeck(deck); }
 
-  /** Hear about changes on disk. `changed` events carry every file's hash; ones that match ours are our own writes. */
+  /** Convert the .excalidraw file into a deck folder. Resolves to the folder's id. */
+  async convert() {
+    const r = await fetch(this.api("convert"), { method: "POST", headers: H }), doc = await r.json();
+    if (!r.ok) throw new Error(doc.error || r.statusText);
+    return doc.id;
+  }
+  /** Add an image to the deck's images/. */
+  async addImage(name, file) {
+    const r = await fetch(this.imageApi(name), { method: "PUT", headers: { ...H, "content-type": file.type }, body: file });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? r.status);
+    await this.sync();
+  }
+
+  /**
+   * Hear about changes on disk. `changed` events carry every file's hash; ones that match ours are our own writes.
+   * Only while the tab is showing: a browser allows about six connections to one address, and every tab listening
+   * would use them up. The server sends the hashes on connecting, so a tab that comes back finds out what it missed.
+   */
   listen() {
-    const es = new EventSource("/api/events");
-    es.addEventListener("changed", (e) => this.sync(JSON.parse(e.data)));
+    const look = () => { if (document.hidden) { this.es?.close(); this.es = null; } else if (!this.es) this.connect(); };
+    document.addEventListener("visibilitychange", look);
+    look();
+  }
+  connect() {
+    const es = new EventSource(this.api("events"));
+    es.addEventListener("changed", (e) => this.sync(JSON.parse(e.data)).catch(() => {})); // it went away again: the next event, or save, catches up
     es.onerror = () => this.emit({ type: "offline" });
     es.onopen = () => this.emit({ type: "online" });
     this.es = es;
@@ -56,7 +89,7 @@ export class Session {
     if (this.writing) { this.queued = sig; return; } // after our write lands we'll know which hashes are ours
     const same = (a, b) => JSON.stringify(Object.entries(a).sort()) === JSON.stringify(Object.entries(b).sort());
     if (sig && same(sig.files, this.hashes) && same(sig.images || {}, this.imageSig)) return;
-    const doc = await (await fetch("/api/deck", { cache: "no-store" })).json();
+    const doc = await this.read();
     if (doc.convert) return;
     const before = this.texts, beforeDeck = this.deck;
     this.take(doc.files);
@@ -80,7 +113,7 @@ export class Session {
     let res;
     this.writing = true;
     try {
-      const r = await fetch("/api/files", { method: "PUT", headers: H, body: JSON.stringify({ writes }) });
+      const r = await fetch(this.api("files"), { method: "PUT", headers: H, body: JSON.stringify({ writes }) });
       res = await r.json();
       if (r.status === 200) {
         for (const p of paths) {
@@ -99,7 +132,7 @@ export class Session {
     finally {
       this.writing = null;
       const q = this.queued; this.queued = null;
-      if (q || res.stale?.length) setTimeout(() => this.sync(q), 0);
+      if (q || res.stale?.length) setTimeout(() => this.sync(q).catch(() => {}), 0);
     }
     return res;
   }

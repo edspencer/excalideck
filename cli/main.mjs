@@ -17,8 +17,8 @@ import { readDeck, writeDeck } from "../src/deck/node.js";
 import { toExcalidrawScene } from "../src/deck/compile.js";
 import { setPrecision } from "../src/deck/format.js";
 import { openBrowser, serveDeck } from "./serve.mjs";
-import { createEditor, EDITOR_DIST } from "./edit.mjs";
-import { addEntry, configFile, listLibrary, readConfig, removeEntry, writeConfig } from "./library.mjs";
+import { EDITOR_DIST } from "./edit.mjs";
+import { addEntry, configFile, idOf, listLibrary, readConfig, removeEntry, writeConfig } from "./library.mjs";
 import { DEFAULT_PORT, EXAMPLE_DECK, home, NAME, ROOT, VERSION } from "./paths.mjs";
 
 /** The command names, which win over a deck file of the same name (SPEC §1): that file is given as ./check. */
@@ -358,8 +358,9 @@ async function cmdEdit(args) {
     out.error("the editor isn't built in this copy of excalideck: run `npm run build:editor` (it's built for you in the npm package)");
     return EXIT.FAILED;
   }
-  const editor = createEditor({ start: target, version: VERSION, log: (m) => process.stderr.write(`${NAME}: ${m}\n`) });
-  return serveDeck({ deckFile: undefined, editor, label: ((r) => (!r ? "." : r.startsWith("..") ? target : r))(relative(process.cwd(), target)), port: parsed.values.port ?? DEFAULT_PORT,
+  // The same app as `library`, on a library of this one deck.
+  const library = { config: { folders: [], decks: [{ path: resolve(target) }] } };
+  return serveDeck({ library, editing: idOf(library.config, resolve(target)), label: ((r) => (!r ? "." : r.startsWith("..") ? target : r))(relative(process.cwd(), target)), port: parsed.values.port ?? DEFAULT_PORT,
     open: parsed.values.open === true, quiet: parsed.values.quiet === true, out });
 }
 

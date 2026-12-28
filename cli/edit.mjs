@@ -1,25 +1,26 @@
-// `excalideck edit`: the slide editor's server. It serves the editor (editor/dist, built at publish time), the player
-// (for Present and thumbnails) and a small API over the deck folder. All the deck logic runs in the browser, with the
-// same src/deck/ code the CLI uses; this side only reads, writes safely and watches (deck-store.mjs).
+// The slide editor's side of the library server (`excalideck library`, and `excalideck edit`, a library of one deck).
+// Every route names its deck by the id the library lists it under, and reads it through the library, so a deck the
+// library doesn't have can't be reached. All the deck logic runs in the browser, with the same src/deck/ code the CLI
+// uses; this side only reads, writes safely and watches (deck-store.mjs).
 //
-//   GET  /api/deck          the folder's text files with hashes, and its images; or, when started on an .excalidraw
-//                           file, an offer to convert it
-//   PUT  /api/files         { writes: { path: { base, text } } } → 200 { files } or 409 { stale, current }
-//   GET  /api/events        Server-Sent Events: `changed` with every file's hash, whenever the folder changes
-//   GET  /api/images/<name> an image from the deck's images/
-//   PUT  /api/images/<name> add one (an agenda card's picture): the body is the image's bytes
-//   POST /api/convert       convert the .excalidraw file into a new folder beside it, then edit that
-//   GET  /deck.excalidraw   the deck compiled from disk, for the player
-import { existsSync } from "node:fs";
+//   GET  /api/deck/<id>                the folder's text files with hashes, and its images; for an .excalidraw file, an
+//                                      offer to convert it
+//   PUT  /api/files/<id>               { writes: { path: { base, text } } } → 200 { files } or 409 { stale, current }
+//   GET  /api/events/<id>              Server-Sent Events: `changed` with every file's hash, on connecting and
+//                                      whenever the folder changes
+//   GET  /api/images/<id>?name=<name>  an image from the deck's images/
+//   PUT  /api/images/<id>?name=<name>  add one (an agenda card's picture): the body is the image's bytes
+//   POST /api/convert/<id>             convert the .excalidraw file into a new folder beside it → { id }, the new deck's
+import { existsSync, readFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
-import { readFileSync } from "node:fs";
-import { readAll, readImage, recover, watchDeck, writeFiles, writeImage } from "./deck-store.mjs";
-import { isDeckDir, readDeck, writeDeck } from "../src/deck/node.js";
-import { toExcalidrawScene } from "../src/deck/compile.js";
+import { hashOf, readAll, readImage, recover, signature, watchDeck, writeFiles, writeImage } from "./deck-store.mjs";
+import { isDeckDir, writeDeck } from "../src/deck/node.js";
 import { convert } from "../src/deck/convert.js";
 import { setPrecision } from "../src/deck/format.js";
 
 export const EDITOR_DIST = (root) => join(root, "editor", "dist");
+const ROUTE = /^\/api\/(deck|files|events|images|convert)\/(.+)$/s;
+const MAX_IMAGE = 20 * 1024 * 1024;
 
 /** Where a converted copy of `file` goes: beside it, named like it, never over anything that's there. */
 export function convertTarget(file) {
@@ -29,107 +30,105 @@ export function convertTarget(file) {
   return dir;
 }
 
-/**
- * The editor's side of the server. `start` is a deck folder or an .excalidraw file. Returns { handle(req, res, p),
- * close(), get dir() }: handle answers the editor's routes and returns false for anything else.
- */
-export function createEditor({ start, version, log = () => {} }) {
-  const state = { dir: isDeckDir(start) ? resolve(start) : null, file: isDeckDir(start) ? null : resolve(start), stop: null, clients: new Set() };
-  const send = (res, code, doc) => { res.writeHead(code, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(doc)); };
-  const broadcast = (event, doc) => { for (const c of state.clients) c.write(`event: ${event}\ndata: ${JSON.stringify(doc)}\n\n`); };
-  function open(dir) {
-    state.stop?.();
-    state.dir = dir;
-    const did = recover(dir);
-    if (did) log(`${basename(dir)}: ${did}`);
-    state.stop = watchDeck(dir, (sig) => broadcast("changed", sig));
-  }
-  if (state.dir) open(state.dir);
-  const hb = setInterval(() => { for (const c of state.clients) c.write(": still here\n\n"); }, 20000);
-  hb.unref?.();
-
-  function body(req) {
-    return new Promise((ok, fail) => {
-      const parts = []; let n = 0;
-      req.on("data", (b) => { n += b.length; if (n > 50e6) { fail(new Error("too big")); req.destroy(); } else parts.push(b); });
-      req.on("end", () => { try { ok(JSON.parse(Buffer.concat(parts).toString("utf8") || "{}")); } catch (e) { fail(e); } });
-      req.on("error", fail);
-    });
-  }
-
-  function handle(req, res, p) {
-    if (!p.startsWith("/api/") && p !== "/deck.excalidraw" && p !== "/" && p !== "/editor") return false;
-    // Only this machine's pages may use it: a page elsewhere can't set the header without asking first (CORS), and
-    // the Host check stops a DNS-rebinding page pretending to be local.
-    const host = String(req.headers.host || "").replace(/:\d+$/, "");
-    if (!["127.0.0.1", "localhost", "[::1]"].includes(host)) return send(res, 403, { error: "forbidden" }), true;
-    if (req.method !== "GET" && req.method !== "HEAD" && req.headers["x-excalideck"] !== "1") return send(res, 403, { error: "forbidden" }), true;
-    if (p === "/" || p === "/editor") { res.writeHead(302, { location: "/editor/" }); res.end(); return true; }
-    if (p === "/api/deck") {
-      if (!state.dir) {
-        const target = convertTarget(state.file);
-        return send(res, 200, { convert: { file: basename(state.file), target: basename(target), exists: isDeckDir(target) } }), true;
-      }
-      const { files, images } = readAll(state.dir);
-      send(res, 200, { name: basename(state.dir), version, files, images });
-      return true;
-    }
-    if (p === "/api/events") {
-      res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
-      res.write(": hello\n\n");
-      state.clients.add(res);
-      req.on("close", () => state.clients.delete(res));
-      return true;
-    }
-    if (p === "/api/files" && req.method === "PUT") {
-      if (!state.dir) return send(res, 409, { error: "no deck folder yet" }), true;
-      body(req).then((doc) => {
-        const r = writeFiles(state.dir, doc.writes || {});
-        send(res, r.ok ? 200 : 409, r);
-      }).catch((e) => send(res, 400, { error: e.message }));
-      return true;
-    }
-    if (p.startsWith("/api/images/") && req.method === "PUT") {
-      if (!state.dir) return send(res, 409, { error: "no deck folder yet" }), true;
-      const chunks = []; let size = 0, over = false;
-      req.on("data", (c) => { size += c.length; if (size > 20 * 1024 * 1024 + 1) over = true; else chunks.push(c); });
-      req.on("end", () => {
-        if (over) return send(res, 413, { error: "an image up to 20 MB" });
-        const r = writeImage(state.dir, decodeURIComponent(p.slice("/api/images/".length)), Buffer.concat(chunks));
-        send(res, r.ok ? 200 : r.status, r);
-      });
-      return true;
-    }
-    if (p.startsWith("/api/images/")) {
-      const im = state.dir && readImage(state.dir, p.slice("/api/images/".length));
-      if (!im) { res.writeHead(404); res.end(); return true; }
-      res.writeHead(200, { "content-type": im.type, "cache-control": "no-store" }); res.end(im.body);
-      return true;
-    }
-    if (p === "/api/convert" && req.method === "POST") {
-      if (state.dir) return send(res, 409, { error: "already editing a deck folder" }), true;
-      try {
-        const dir = convertTarget(state.file);
-        if (!isDeckDir(dir)) {
-          setPrecision(15); // keep every number exactly, so the converted deck looks the same
-          try { const { deck } = convert(JSON.parse(readFileSync(state.file, "utf8"))); writeDeck(dir, deck); } finally { setPrecision(2); }
-          log(`converted ${basename(state.file)} into ${basename(dir)}/ (the .excalidraw file is unchanged)`);
-        }
-        open(dir);
-        send(res, 200, { dir: basename(dir) });
-      } catch (e) { send(res, 500, { error: e.message }); }
-      return true;
-    }
-    if (p === "/deck.excalidraw") {
-      if (!state.dir) { res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }); res.end(readFileSync(state.file)); return true; }
-      try {
-        const text = JSON.stringify(toExcalidrawScene(readDeck(state.dir)));
-        res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }); res.end(text);
-      } catch (e) { res.writeHead(500, { "content-type": "text/plain" }); res.end(`can't compile the deck: ${e.message}`); }
-      return true;
-    }
-    return false;
-  }
-  return { handle, close: () => { state.stop?.(); clearInterval(hb); for (const c of state.clients) c.end(); }, get dir() { return state.dir; }, get file() { return state.file; } };
+function readBody(req, limit) {
+  return new Promise((ok, fail) => {
+    const parts = []; let n = 0;
+    req.on("data", (b) => { n += b.length; if (n <= limit) parts.push(b); }); // read it all, so the answer gets through
+    req.on("end", () => (n > limit ? fail(Object.assign(new Error("too big"), { status: 413 })) : ok(Buffer.concat(parts))));
+    req.on("error", fail);
+  });
 }
 
+/**
+ * `find(id)` is the path of the deck an id names, or undefined. `converted(dir)` is told where a converted deck went,
+ * and returns that folder's id. Returns { handle(req, res, path, query), close() }: handle answers the editor's
+ * routes and returns false for anything else.
+ */
+export function createEditors({ find, converted, version, log = () => {} }) {
+  const open = new Map(); // deck folder → { clients, stop }: its open editors, and the watch kept while there are any
+  const recovered = new Set();
+  const send = (res, code, doc) => { res.writeHead(code, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(doc)); };
+  const event = (sig) => `event: changed\ndata: ${JSON.stringify(sig)}\n\n`;
+
+  /** Before a folder is first read or written: finish a save that an earlier run left half-done. */
+  function ready(dir) {
+    if (recovered.has(dir)) return;
+    recovered.add(dir);
+    const did = recover(dir);
+    if (did) log(`${basename(dir)}: ${did}`);
+  }
+  function listen(dir, req, res) {
+    let o = open.get(dir);
+    if (!o) {
+      const clients = new Set();
+      o = { clients, stop: watchDeck(dir, (sig) => { for (const c of clients) c.write(event(sig)); }) };
+      open.set(dir, o);
+    }
+    o.clients.add(res);
+    res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
+    res.write(event(signature(dir))); // what's there now: an editor that was away finds out what it missed
+    res.on("close", () => {
+      o.clients.delete(res);
+      if (!o.clients.size) { o.stop(); if (open.get(dir) === o) open.delete(dir); }
+    });
+  }
+  const beat = setInterval(() => { for (const o of open.values()) for (const c of o.clients) c.write(": still here\n\n"); }, 20000);
+  beat.unref?.();
+
+  async function answer(req, res, what, id, query) {
+    const at = find(id);
+    if (!at) return send(res, 404, { error: "that deck isn't in the library" });
+    const path = resolve(at), folder = isDeckDir(path), method = req.method === "HEAD" ? "GET" : req.method;
+    const wants = { deck: ["GET"], files: ["PUT"], events: ["GET"], images: ["GET", "PUT"], convert: ["POST"] }[what];
+    if (!wants.includes(method)) return send(res, 405, { error: "method not allowed" });
+    if (folder) ready(path);
+
+    if (what === "deck") {
+      if (!folder) {
+        const target = convertTarget(path);
+        return send(res, 200, { convert: { file: basename(path), target: basename(target), exists: isDeckDir(target) } });
+      }
+      // `key` is this folder's own, whatever id it's listed under: the editor files its unsaved work by it
+      return send(res, 200, { name: basename(path), key: hashOf(path), version, ...readAll(path) });
+    }
+    if (what === "convert") {
+      if (folder) return send(res, 409, { error: "it's a deck folder already" });
+      const dir = convertTarget(path);
+      if (!isDeckDir(dir)) {
+        setPrecision(15); // keep every number exactly, so the converted deck looks the same
+        try { const { deck } = convert(JSON.parse(readFileSync(path, "utf8"))); writeDeck(dir, deck); } finally { setPrecision(2); }
+        log(`converted ${basename(path)} into ${basename(dir)}/ (the .excalidraw file is unchanged)`);
+      }
+      return send(res, 200, { id: converted(dir) });
+    }
+    if (!folder) return send(res, 409, { error: "no deck folder yet" });
+    if (what === "events") return listen(path, req, res);
+    if (what === "files") {
+      const doc = JSON.parse((await readBody(req, 50e6)).toString("utf8") || "{}");
+      const r = writeFiles(path, doc.writes || {});
+      return send(res, r.ok ? 200 : 409, r);
+    }
+    const name = query.get("name") ?? "";
+    if (method === "PUT") {
+      const r = writeImage(path, name, await readBody(req, MAX_IMAGE).catch((e) => { throw e.status === 413 ? Object.assign(new Error("an image up to 20 MB"), { status: 413 }) : e; }));
+      return send(res, r.ok ? 200 : r.status, r);
+    }
+    const im = readImage(path, name);
+    if (!im) return send(res, 404, { error: "no such image" });
+    res.writeHead(200, { "content-type": im.type, "cache-control": "no-store" });
+    res.end(im.body);
+  }
+
+  function handle(req, res, p, query) {
+    const m = ROUTE.exec(p);
+    if (!m) return false;
+    // a page on another site can't set this header without asking first (CORS), and is never told yes
+    if (req.method !== "GET" && req.method !== "HEAD" && req.headers["x-excalideck"] !== "1") { send(res, 403, { error: "forbidden" }); return true; }
+    answer(req, res, m[1], m[2], query).catch((e) => {
+      if (!res.headersSent) send(res, e.status ?? (m[1] === "files" ? 400 : 500), { error: e.message });
+      else res.end();
+    });
+    return true;
+  }
+  return { handle, close() { clearInterval(beat); for (const o of [...open.values()]) for (const c of [...o.clients]) c.end(); } };
+}

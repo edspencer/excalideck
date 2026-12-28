@@ -7,7 +7,7 @@
 //
 // Every deck gets an id: `<folder name>/<path inside it>` for a folder's decks, `<name>` for a deck listed on its
 // own. The id is what the library's URLs carry (`/?deck=<id>`), and the server only serves a deck that some id names.
-// Editing one starts the slide editor on it (POST /api/edit/<id>, see server.mjs).
+// The slide editor uses the same ids (`/editor/?deck=<id>`, see edit.mjs).
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, relative, resolve, sep } from "node:path";
 import { home } from "./paths.mjs";
@@ -118,6 +118,19 @@ export function resolveDeckId(config, id) {
   const file = resolve(folder.abs, rel);
   if (!file.startsWith(folder.abs + sep) || relative(folder.abs, file).startsWith("..")) return undefined;
   return (file.endsWith(".excalidraw") && isFile(file)) || isDeckDir(file) ? file : undefined;
+}
+
+/** The id the library lists the deck at `abs` under, or undefined if it isn't in there. */
+export function idOf(config, abs) {
+  const { folders, decks } = named(config);
+  const single = decks.find((d) => d.abs === abs);
+  if (single) return single.name;
+  for (const f of folders) {
+    if (!abs.startsWith(f.abs + sep)) continue;
+    const id = `${f.name}/${relative(f.abs, abs).split(sep).join("/")}`;
+    if (resolveDeckId(config, id) === abs) return id;
+  }
+  return undefined;
 }
 
 /** `excalideck add <path>`: a folder or a deck. Returns the entry added. Throws if it's already there. */

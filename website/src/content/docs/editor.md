@@ -17,10 +17,10 @@ excalideck edit talk.deck            # a deck folder
 excalideck edit talk.excalidraw      # an .excalidraw deck: offers to convert it to talk.deck/ first
 ```
 
-It opens on `http://127.0.0.1:5190/`. Given an `.excalidraw` file, the editor offers to convert it into a deck folder
+It opens on `http://127.0.0.1:5190/`, as a [library](/library/) of that one deck. Given an `.excalidraw` file, the editor offers to convert it into a deck folder
 beside it. Every number and every shape's wobble is kept, so the deck looks and moves the same, and the
-`.excalidraw` file itself is never changed. The [library](/library/) opens a deck in the editor too: pick it, then
-press **Edit**.
+`.excalidraw` file itself is never changed. With `excalideck library` running, you don't need the command:
+pick a deck and press **Edit**. The arrow at the top left goes back to the library.
 
 ## The slide list
 
