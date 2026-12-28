@@ -109,7 +109,7 @@ function look(deck, s) {
   return slideElements(deck, s).map((e) => {
     const o = {};
     for (const [k, v] of Object.entries(e)) if (!LOOK_SKIP.has(k)) o[k] = k === "startBinding" || k === "endBinding" ? (v ? { ...v, elementId: null } : v) : v;
-    if (o.customData?.excalideck) { const x = { ...o.customData.excalideck }; delete x.use; delete x.key; /* key: how the agenda pairs shapes for a morph, made from their ids */ o.customData = { ...o.customData, excalideck: x }; }
+    if (o.customData?.excalideck) { const x = { ...o.customData.excalideck }; delete x.use; if (s.generated) delete x.key; /* an agenda slide's keys are made from ids; a slide's own are what it says */ const cd = { ...o.customData, excalideck: x }; if (!Object.keys(x).length) delete cd.excalideck; if (Object.keys(cd).length) o.customData = cd; else delete o.customData; }
     if (e._z != null) o._z = e._z;
     return JSON.stringify(o, (k, v) => (typeof v === "number" ? Math.round(v * 100) / 100 : v));
   });
@@ -495,7 +495,7 @@ export function applyRepeats(deck, group, chosen, name) {
   if (group.label != null) body.text = group.label;
   // the body takes the common look: its own line says what differs from its style
   for (const k of LOOK_KEYS) { const R = resolve(body, d.styles); if (!same(R[k] ?? null, group.common[k])) body.p[k] = group.common[k]; }
-  for (const k of ["from", "to"]) delete body.p[k];
+  for (const k of ["from", "to", "key"]) delete body.p[k]; // a key pairs one shape for a morph: each copy keeps its own
   d.components.set(name, { name, w: body.w, h: body.h, items: [body], pre: [""] });
   for (const u of pick) {
     const pic = d.pictures.get(u.slug), i = pic.items.findIndex((x) => !x.op && x.id === u.id), line = pic.items[i];
@@ -504,7 +504,7 @@ export function applyRepeats(deck, group, chosen, name) {
     if ((line.text ?? null) !== (body.text ?? null)) toks.push(`text=${JSON.stringify(line.text ?? "")}`);
     if (Math.abs(line.w - body.w) > 0.004 || Math.abs(line.h - body.h) > 0.004) toks.push(`w=${line.w}`, `h=${line.h}`);
     const RB = resolve(body, d.styles);
-    for (const k of [...LOOK_KEYS, "angle", "link", "locked", "g", "seed"]) if (!same(R[k] ?? null, RB[k] ?? null)) toks.push(`${k}=${R[k] == null ? "none" : typeof R[k] === "string" && /[\s"]/.test(R[k]) ? JSON.stringify(R[k]) : R[k]}`);
+    for (const k of [...LOOK_KEYS, "angle", "link", "locked", "g", "seed", "key", "order", "delay"]) if (!same(R[k] ?? null, RB[k] ?? null)) toks.push(`${k}=${R[k] == null ? "none" : typeof R[k] === "string" && /[\s"]/.test(R[k]) ? JSON.stringify(R[k]) : R[k]}`);
     if (line.extras && JSON.stringify(line.extras) !== JSON.stringify(body.extras ?? null)) throw new Error(`“${u.id}” on ${u.slug} carries details a copy can't say: untick it`);
     if (toks.length) use.over.body = toks;
     pic.items.splice(i, 1, use);
