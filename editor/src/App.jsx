@@ -156,8 +156,9 @@ export default function App() {
   function schedule(ms = 600) { clearTimeout(timer.current); timer.current = setTimeout(trySave, ms); }
   function trySave() {
     const a = api.current, e = ed.current;
-    if (!a || !e?.dirty) return;
+    if (!a || !e || (!e.dirty && !e.external)) return;
     if (pointer.current || busyCanvas(a.getAppState())) return schedule(300); // never swap the canvas under a drag or while typing
+    if (!e.dirty) { const theirs = e.pendingFlash; load({ inPlace: true }); if (theirs?.length) showFlash(theirs); return; } // only their change: show it
     save();
   }
   /** Save now if anything's pending; resolves once it's on disk (or refused). */
@@ -256,10 +257,9 @@ export default function App() {
     if (!e || e.readOnly) return load({ inPlace: true });
     let theirs = [];
     try { theirs = changedIds(e.lastOpened, openSlide(d, e.ref)); } catch { /* it no longer opens: the save below says why */ }
-    if (e.dirty || e.external) { e.external = true; e.pendingFlash = theirs; if (!clashRef.current) save(); return; }
-    // nothing pending here: show their version in place, and start this step's editing from it
-    load({ inPlace: true });
-    if (theirs.length) showFlash(theirs);
+    // merge with what's pending here, or just show theirs, once the canvas is still (never under a drag or typing)
+    e.external = true; e.pendingFlash = [...new Set([...(e.pendingFlash || []), ...theirs])];
+    if (!clashRef.current) schedule(e.dirty ? 50 : 0);
   }
   function showFlash(ids) { setFlash({ ids: new Set(ids), at: Date.now() }); setTimeout(() => setFlash((f) => (f && Date.now() - f.at >= 4000 ? null : f)), 4200); }
   async function settle(prefer) {
@@ -317,10 +317,11 @@ export default function App() {
     const c = curRef.current; if (c?.kind !== "slide") return;
     await flush();
     let r; try { r = deleteStep(session.deck, c.slug, k); } catch (e) { return say(`Can't delete step ${k}: ${e.message}`, null, "bad"); }
+    const n = session.deck.pictures.get(c.slug).steps.length + 1;
     if (await writeDeck(r.deck, `delete step ${k}`, { ref: refOf(c.slug, c.step) })) {
-      const n = session.deck.pictures.get(c.slug).steps.length + 1, step = Math.min(n, k < c.step ? c.step - 1 : c.step);
+      const left = session.deck.pictures.get(c.slug).steps.length + 1, step = Math.min(left, k < c.step ? c.step - 1 : c.step);
       if (step === c.step) load(); else setCur({ kind: "slide", slug: c.slug, step });
-      say(`Deleted step ${k}. The steps after it look as they did.`, ["Undo", () => undoRedo("undo")]);
+      say(`Deleted step ${k}.${k < n ? " The steps after it look as they did." : ""}`, ["Undo", () => undoRedo("undo")]);
     }
   }
   function setScope(v) {

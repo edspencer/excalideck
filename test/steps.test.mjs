@@ -82,6 +82,8 @@ test("deleting a step keeps the later steps as they looked, and renumbers from= 
   assert.equal(after[3][1], before[4][1], "recap, which starts from it, too");
   assert.equal(deck.pictures.get("recap").from, "shop:2");
   assert.deepEqual([...deck.seeds.keys()], ["shop", "shop:2"]);
+  assert.deepEqual([...d0.seeds.keys()], ["shop", "shop:2", "shop:3"], "the old deck's seeds are untouched");
+  assert.doesNotMatch(printDeck(deck)["seeds.exd"], /shop:3/);
   assert.equal(addStep(d0, "shop", 2).deck.pictures.get("recap").from, "shop:4");
   assert.throws(() => deleteStep(d0, "shop", 3), /recap\.exd starts from this step/);
   assert.throws(() => deleteStep(d0, "intro", 1), /only step/);
