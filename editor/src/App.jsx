@@ -878,7 +878,7 @@ export default function App() {
       {ask?.kind === "make" && api.current && <MakeDialog api={api.current} ids={ask.ids} onCancel={() => setAsk(null)} onMake={makeNow} />}
       {ask?.kind === "delcomp" && (ask.inside ? <div className="dialog-back" onMouseDown={(ev) => { if (ev.target === ev.currentTarget) setAsk(null); }}><div className="dialog" role="dialog"><h3>“{ask.name}” is inside another component</h3><p className="hint">Delete or detach it there first: edit that component, select its copy of “{ask.name}”, and press Detach.</p><div className="acts"><button className="btn primary" autoFocus onClick={() => setAsk(null)}>OK</button></div></div></div>
         : <DeleteDialog name={ask.name} n={ask.n} slides={ask.slides} onCancel={() => setAsk(null)} onDelete={(how) => deleteComp(ask.name, how)} />)}
-      {ask?.kind === "repeats" && <RepeatsDialog deck={deck} groups={ask.groups} thumbOf={(slug) => lineThumbs.get(entryOf(deck, slug, 1))} titleOf={(slug) => deck.pictures.get(slug)?.title ?? slug}
+      {ask?.kind === "repeats" && <RepeatsDialog deck={deck} groups={ask.groups} thumbOf={(slug) => lineThumbs.get(entryOf(deck, slug, 1))} titleOf={(slug) => deck.pictures.get(slug)?.title ?? slug} sizeOf={(slug) => deck.pictures.get(slug)?.size ?? deck.size}
         preview={previewRepeats} onApply={applyRepeatsNow} onCancel={() => setAsk(null)} />}
       {present && <Present frame={present.frame} onEnd={endPresent} />}
     </div>

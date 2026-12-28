@@ -144,7 +144,7 @@ test("on the canvas: a copy selects as one; moved, resized or pasted, it's still
 
 test("find repeats, and make the ticked ones copies without changing a thing", () => {
   const d = DECK(), groups = findRepeats(d);
-  const g = groups.find((x) => x.kind === "rect" && x.w === 200);
+  const g = groups.find((x) => x.kind === "size" && x.key.startsWith("size|rect|100|50"));
   assert.ok(g, "the 200x100 boxes");
   assert.equal(g.uses.length, 6);
   assert.equal(g.label, "Web");
@@ -250,4 +250,39 @@ test("find repeats keeps each shape's own morph key", () => {
   const keyOf = (deck, key) => compileDeck(deck).find((s) => s.key === key).elements[0].p.key ?? null;
   for (const k of ["one", "two", "three"]) assert.equal(keyOf(r.deck, k), keyOf(d, k), k);
   assert.doesNotMatch(text(r.deck)["styles.exd"], /key=/);
+});
+
+test("find repeats: labelled things at any size, shapes with things inside, no bare text, most useful first", () => {
+  const slide = (n, w) => `
+slide "S${n}"
+text crumb "a/b/c" 20,20
+rect db "Database" ${100 + n},300 ${w}x80 fill="#a5d8ff"
+rect card ${600 + n},300 300x200
+text title "Card ${n}" ${620 + n},320
+text note "small print" ${620 + n},440 fs=16
+`;
+  const d = parseDeck(files({
+    "deck.exd": "\nexcalideck 1\nsize 1600x900\nbackground #ffffff\n\none\ntwo\nthree\n",
+    "slides/one.exd": slide(1, 160), "slides/two.exd": slide(2, 200), "slides/three.exd": slide(3, 240),
+  }));
+  const gs = findRepeats(d);
+  assert.ok(!gs.some((g) => g.uses.some((u) => u.id === "crumb")), "bare text isn't suggested");
+  const db = gs.find((g) => g.kind === "label" && g.label === "Database");
+  assert.ok(db, "the same labelled box at three sizes");
+  assert.equal(db.name, "database");
+  assert.deepEqual(db.uses.map((u) => u.size[0]), [160, 200, 240]);
+  const card = gs.find((g) => g.kind === "group");
+  assert.deepEqual(card.parts, ["body", "text", "text-2"]);
+  assert.equal(gs[0], card, "a group of shapes ranks first");
+  assert.deepEqual(card.uses[1].differs, { "text.text": "Card 2" });
+  for (const u of [...db.uses, ...card.uses]) assert.equal(u.box.length, 4);
+  // making them: sizes stay per copy; a group becomes one copy of several parts
+  const r1 = applyRepeats(d, db, db.uses.map((u) => `${u.slug}/${u.id}`), db.name);
+  assert.match(text(r1.deck)["slides/three.exd"], /^use database db 103,300 240x80$/m);
+  const r2 = applyRepeats(r1.deck, card, card.uses.map((u) => `${u.slug}/${u.id}`), card.name);
+  const t = text(r2.deck)["slides/two.exd"];
+  assert.match(t, /^use card card 602,300 text\.text="Card 2"$/m);
+  assert.doesNotMatch(t, /^text (title|note) /m);
+  assert.match(text(r2.deck)["styles.exd"], /^component card 300x200\n {2}rect body 0,0 300x200\n {2}text text "Card 1" 20,20\n {2}text text-2 "small print" 20,140 fs=16$/m);
+  assertSameLook(d, r2.deck, "check");
 });

@@ -8,8 +8,8 @@ import { printDeck } from "../../src/deck/deck.js";
 import { I } from "./icons.jsx";
 
 const plural = (n, w, ws = w + "s") => `${n} ${n === 1 ? w : ws}`;
-const KEY_WORDS = { text: "words", fill: "fill", stroke: "outline", color: "text colour", fs: "text size", sw: "line width", x: "place", y: "place", w: "size", h: "size", op: "opacity", line: "line style", rough: "sloppiness", round: "corners", font: "font" };
-export const overName = (keys) => [...new Set(keys.map((k) => KEY_WORDS[k] ?? k))].join(", ");
+const KEY_WORDS = { size: "size", text: "words", fill: "fill", stroke: "outline", color: "text colour", fs: "text size", sw: "line width", x: "place", y: "place", w: "size", h: "size", op: "opacity", line: "line style", rough: "sloppiness", round: "corners", font: "font" };
+export const overName = (keys) => [...new Set(keys.map((k) => { const w = k.split(".").pop(); return KEY_WORDS[w] ?? w; }))].join(", ");
 
 /** A component drawn small, by Excalidraw itself. Cached by what the component says. */
 const cache = new Map();
@@ -129,13 +129,13 @@ export function DeleteDialog({ name, n, slides, onCancel, onDelete }) {
  * Find repeats: groups of look-alike shapes, each use with how it differs; untick any; name it; preview (the
  * component, and that every slide looks the same) before anything is written.
  */
-export function RepeatsDialog({ deck, groups, thumbOf, titleOf, preview, onApply, onCancel }) {
+export function RepeatsDialog({ deck, groups, thumbOf, titleOf, sizeOf, preview, onApply, onCancel }) {
   const [gi, setGi] = useState(0);
   const g = groups[gi];
   const [ticked, setTicked] = useState(() => new Set(g ? g.uses.map((u) => `${u.slug}/${u.id}`) : []));
-  const [name, setName] = useState(g?.label ? g.label.slice(0, 32) : "box");
+  const [name, setName] = useState(g?.name ?? "box");
   const [pv, setPv] = useState(null);
-  useEffect(() => { if (!g) return; setTicked(new Set(g.uses.map((u) => `${u.slug}/${u.id}`))); setName(g.label ? `${g.label}`.replace(/\s+/g, " ").slice(0, 32) : `${g.kind} ${Math.round(g.w)}x${Math.round(g.h)}`); setPv(null); }, [gi]);
+  useEffect(() => { if (!g) return; setTicked(new Set(g.uses.map((u) => `${u.slug}/${u.id}`))); setName(g.name); setPv(null); }, [gi]);
   const flip = (k) => { setPv(null); setTicked((s) => { const n = new Set(s); n.has(k) ? n.delete(k) : n.add(k); return n; }); };
   const diffWords = (u) => { const ks = Object.keys(u.differs); return ks.length ? `its own ${overName(ks)}` : "the same"; };
   return (
@@ -143,13 +143,13 @@ export function RepeatsDialog({ deck, groups, thumbOf, titleOf, preview, onApply
       <div className="dialog wide repeats" role="dialog" aria-labelledby="rp-h" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onCancel(); } }}>
         <h3 id="rp-h">Find repeats</h3>
         {!groups.length ? <p className="hint">No look-alike shapes on three or more slides. Nothing to suggest.</p> : <>
-          <p className="hint">Shapes of the same kind and size drawn on several slides. Each could be a copy of one component, keeping its own words and anything else that differs. Nothing changes until you press Make.</p>
-          <div className="rp-groups">{groups.slice(0, 12).map((x, i) => <button key={x.key} className={i === gi ? "on" : ""} onClick={() => setGi(i)}>{x.label ? `“${x.label}”` : x.kind} {Math.round(x.w)}×{Math.round(x.h)} <small>{x.uses.length}</small></button>)}</div>
+          <p className="hint">Things drawn alike on several slides, most useful first: the same labelled shape (at any size), shapes of one size, or a shape with the same things inside it. Each could be a copy of one component, keeping its own size, words and anything else that differs. Untick any you'd rather leave. Nothing changes until you press Make.</p>
+          <div className="rp-groups">{groups.slice(0, 16).map((x, i) => <button key={x.key} className={i === gi ? "on" : ""} onClick={() => setGi(i)} title={groupWords(x)}>{groupWords(x)} <small>×{x.uses.length}</small></button>)}</div>
           <div className="rp-uses">
             {g.uses.map((u) => { const k = `${u.slug}/${u.id}`, img = thumbOf(u.slug); return (
               <label key={k} className={`rp-use${ticked.has(k) ? "" : " off"}`}>
                 <input type="checkbox" checked={ticked.has(k)} onChange={() => flip(k)} />
-                {img ? <img src={img} alt="" /> : <span className="ph" />}
+                <span className="th">{img ? <img src={img} alt="" /> : <span className="ph" />}{(() => { const [W, H] = sizeOf(u.slug), [x, y, w, h] = u.box; return <i style={{ left: `${(x / W) * 100}%`, top: `${(y / H) * 100}%`, width: `${(w / W) * 100}%`, height: `${(h / H) * 100}%` }} />; })()}</span>
                 <span className="t"><b>{titleOf(u.slug)}</b><small>{u.text != null ? `“${u.text}” · ` : ""}{diffWords(u)}</small></span>
               </label>); })}
           </div>
@@ -164,5 +164,12 @@ export function RepeatsDialog({ deck, groups, thumbOf, titleOf, preview, onApply
       </div>
     </div>
   );
+}
+const KIND_WORD = { rect: "box", oval: "circle", diamond: "diamond" };
+function groupWords(g) {
+  const kind = KIND_WORD[g.key.split("|")[1]] ?? "shape";
+  if (g.kind === "label") return `“${g.label}” ${kind}`;
+  if (g.kind === "group") return `${kind} with ${g.parts.length - 1} inside${g.label ? ` (“${g.label}”)` : ""}`;
+  return `${kind} ${Math.round(g.w)}×${Math.round(g.h)}`;
 }
 export const filesChanged = (a, b) => { const A = printDeck(a), B = printDeck(b); return Object.keys({ ...A, ...B }).filter((k) => A[k] !== B[k]).length; };
