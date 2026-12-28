@@ -53,8 +53,9 @@ for (const engine of ["chromium", "firefox", "webkit"]) {
     try {
       const context = await browser.newContext({ viewport: { width: 1300, height: 800 } }), page = await context.newPage(), wrong = [];
       page.setDefaultTimeout(8000);
-      // Excalidraw's font cutter, which the policy stops on purpose, and its worker, which WebKit won't start: it copes
-      const known = /^Skipped glyph subsetting|^Can't find variable: document$/;
+      // Excalidraw's font cutter, which the policy stops on purpose, and its worker, which can't start: it copes. As each
+      // engine words it: Chromium and WebKit, then Firefox.
+      const known = /^Skipped glyph subsetting|^Can't find variable: document$|^"ReferenceError: document is not defined"|blocked a JavaScript eval .*subset-shared\.chunk/;
       context.on("weberror", (e) => { if (!known.test(e.error().message)) wrong.push(e.error().message); });
       context.on("console", (m) => { if (/Content.Security.Policy|Refused to/i.test(m.text()) && !known.test(m.text())) wrong.push(m.text()); });
       context.on("request", (r) => { if (!r.url().startsWith(base) && !/^(blob|data):/.test(r.url())) wrong.push(`asked for ${r.url()}`); });
