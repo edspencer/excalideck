@@ -304,13 +304,13 @@ const route = {
       const dim = ph === "enter" && i !== s.k ? 0 : (ph === "walk" && i !== s.k) || (done && ph !== "enter") ? 62 : 100;
       els.push(ellipse(`route ${c.id} stop`, g.x, g.y, g.r, { backgroundColor: done ? RT.ink : RT.bg, strokeColor: RT.ink, strokeWidth: 5, roughness: 0, order: i, ...o }),
         text(`route ${c.id} num`, String(i + 1), g.x - g.r, g.y - g.r * 0.64, 2 * g.r, { fs: g.r * 1.05, align: "center", color: done ? RT.bg : RT.ink, order: i, ...o }),
-        text(`route ${c.id} count`, m === "next" ? "Next" : slides(c.n), g.cx - g.lw / 2, g.cy, g.lw, { fs: 26, fam: HAND, align: "center", color: m === "next" ? RT.ring : RT.ink, op: dim * 0.85, order: i, ...o }),
+        text(`route ${c.id} count`, m === "next" ? "Next" : slides(c.n), g.cx - g.lw / 2, g.cy, g.lw, { fs: 26, fam: HAND, align: "center", color: m === "next" ? RT.ring : RT.ink, op: ph === "aside" && i === at ? 0 : dim * 0.85, order: i, ...o }),
         text(`route ${c.id} title`, g.tf.text, g.cx - g.lw / 2, g.ty, g.lw, { fs: g.tf.fs, align: "center", color: RT.ink, op: dim, order: i, ...o }),
         hitBox(`route ${c.id} hit`, c.id, g.cx - g.lw / 2, g.top, g.lw, g.bottom - g.top));
     });
     if (at != null) els.push(ellipse("route marker", G.xs[at], G.yOf(G.xs[at]), G.rs[at] + 15, { strokeColor: RT.ring, strokeWidth: 7, roughness: 1 }));
     else { const x = G.x0; els.push(ellipse("route marker", x, G.yOf(x), 18, { strokeColor: RT.ring, strokeWidth: 7, roughness: 1 })); }
-    if (ph === "aside" && at != null) { const g = G.labels[at]; els.push(...hereTag("route", g.x, g.up ? g.y + g.r + 24 : g.y - g.r - 70, { fill: RT.ring, ink: RT.bg })); }
+    if (ph === "aside" && at != null) { const g = G.labels[at]; els.push(...hereTag("route", g.cx, g.cy - 4, { fill: RT.ring, ink: RT.bg, fs: 22 })); } // in place of its slide count, so it never meets a neighbour's label
     if (ph !== "enter") return els;
     const g = G.labels[s.k], vw = Math.max(640, (g.bottom - g.top + 120) * 16 / 9, g.lw + 160), vh = (vw * 9) / 16;
     const v = [Math.max(0, Math.min(W - vw, g.cx - vw / 2)), Math.max(0, Math.min(H - vh, (g.top + g.bottom) / 2 - vh / 2)), vw, vh];
