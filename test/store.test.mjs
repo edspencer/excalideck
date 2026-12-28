@@ -1,7 +1,7 @@
 // Each store against the same checks (store-checks.mjs).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -38,6 +38,32 @@ storeChecks("server store", async () => {
   const l = await listen(server, 0);
   return { store: new ServerStore({ base: l.base, EventSource }), id: "talks/a b.deck", other: "talks/sub/c.deck",
     close: async () => { await l.close(); rmSync(dir, { recursive: true, force: true }); } };
+});
+
+test("server store: a new deck is a folder with one slide, in a folder the library lists, never over anything", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "exd-new-")), awake = setInterval(() => {}, 1000);
+  mkdirSync(join(dir, "talks")); mkdirSync(join(dir, "talks/plain.deck")); writeFileSync(join(dir, "talks/plain.deck/mine.txt"), "keep");
+  const { server } = createServer({ root: ROOT, version: "test", library: { config: { folders: [{ path: join(dir, "talks"), name: "talks" }, { path: join(dir, "gone"), name: "gone" }], decks: [] } } });
+  const l = await listen(server, 0), store = new ServerStore({ base: l.base, EventSource });
+  try {
+    const id = await store.create({ name: " Q3: plan? ", folder: "talks" });
+    assert.equal(id, "talks/Q3- plan.deck");
+    assert.deepEqual((await store.list()).groups[0].decks.map((d) => d.id), [id]);
+    assert.equal(JSON.parse(await store.scene(id)).elements.filter((e) => e.type === "frame").length, 1);
+    const p = "slides/first-slide.exd", w = await store.write(id, { [p]: { base: (await store.read(id)).files[p].hash, text: 'slide "Mine"\n' } });
+    assert.ok(w.ok);
+    await assert.rejects(store.create({ name: "Q3: plan?", folder: "talks" }), /already a Q3- plan\.deck/);
+    assert.equal((await store.read(id)).files[p].text, 'slide "Mine"\n', "the one that was there is as it was");
+    await assert.rejects(store.create({ name: "plain", folder: "talks" }), /already a plain\.deck/);
+    assert.deepEqual(readdirSync(join(dir, "talks/plain.deck")), ["mine.txt"]);
+    assert.equal(await store.create({ name: "../../up", folder: "talks" }), "talks/up.deck", "a name can't leave the folder");
+    for (const folder of ["nope", "gone", "talks/..", ".."]) await assert.rejects(store.create({ name: "x", folder }), /isn't in the library|the server answered/, folder);
+    for (const name of ["", "  ", 7, undefined]) await assert.rejects(store.create({ name, folder: "talks" }), /needs a name/);
+    assert.equal((await fetch(`${l.base}/api/new/talks`, { method: "POST", body: '{"name":"sly"}' })).status, 403, "a page elsewhere can't");
+    assert.equal((await fetch(`${l.base}/api/new/talks`)).status, 405);
+    assert.deepEqual(readdirSync(join(dir, "talks")).sort(), ["Q3- plan.deck", "plain.deck", "up.deck"]);
+    assert.deepEqual(readdirSync(dir), ["talks"]);
+  } finally { clearInterval(awake); await l.close(); rmSync(dir, { recursive: true, force: true }); }
 });
 
 let n = 0;

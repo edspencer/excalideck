@@ -3,11 +3,8 @@
 import { printDeck } from "../deck/deck.js";
 import { convert } from "../deck/convert.js";
 import { setPrecision } from "../deck/format.js";
-import { imageType, isDeckText, MAX_IMAGE } from "./rules.js";
+import { fileName, imageType, isDeckText, MAX_IMAGE } from "./rules.js";
 import { unzip, zip } from "./zip.js";
-
-/** A deck's name as a file name, on any system. */
-export const fileName = (name) => name.replace(/\.(deck|excalidraw)$/i, "").replace(/[\u0000-\u001f<>:"/\\|?*]+/g, "-").replace(/^[\s.-]+|[\s.-]+$/g, "").slice(0, 80) || "deck";
 
 /** Save what an export resolves to as a download, and note that it was. Resolves to the file's name. */
 export async function download(exporting) {

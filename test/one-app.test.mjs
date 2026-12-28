@@ -83,6 +83,43 @@ test("Edit opens in the same tab and address, saves, and goes back; decks and ta
   } finally { await browser.close(); await l.close(); rmSync(dir, { recursive: true, force: true }); }
 });
 
+test("New makes a deck in the folder that's chosen, and opens it in the editor", { skip }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "exd-app-"));
+  mkdirSync(join(dir, "one")); mkdirSync(join(dir, "two"));
+  const config = { folders: [{ path: join(dir, "one"), name: "one" }], decks: [] };
+  const { server } = createServer({ root: ROOT, version: "0.0.0", library: { config } });
+  const l = await listen(server, 0), browser = await pw.chromium.launch();
+  try {
+    const page = await browser.newPage(), errors = [];
+    page.setDefaultTimeout(8000); page.on("pageerror", (e) => errors.push(e.message));
+    const opened = () => page.waitForFunction(() => window.__exd?.ed.current?.opened);
+    await page.goto(`${l.base}/library/`);
+    await page.click("[data-do=new]"); // nothing in the library yet
+    assert.equal(await page.locator("#ask select").isVisible(), false, "one folder: nothing to choose");
+    await page.fill("#ask input", "First"); await page.keyboard.press("Enter");
+    await page.waitForURL(/\/editor\/\?deck=/); await opened();
+    assert.deepEqual(readdirSync(join(dir, "one/First.deck")).sort(), ["deck.exd", "slides"]);
+
+    config.folders.push({ path: join(dir, "two"), name: "two" });
+    await page.goto(`${l.base}/library/`);
+    assert.equal(await page.locator("#import").isVisible(), false);
+    await page.click("#new");
+    await page.fill("#ask input", "Second"); await page.selectOption("#ask select", "two"); await page.click("#ask [value=yes]");
+    await page.waitForURL(/\/editor\/\?deck=two/); await opened();
+    assert.ok(existsSync(join(dir, "two/Second.deck/deck.exd")));
+
+    await page.goto(`${l.base}/library/`);
+    await page.click("#new"); await page.fill("#ask input", "First"); await page.click("#ask [value=yes]");
+    await page.waitForFunction(() => /already a First\.deck/.test(document.querySelector("#note").textContent));
+
+    config.folders.length = 0; config.decks.push({ path: join(dir, "one/First.deck"), name: "first" });
+    await page.goto(`${l.base}/library/?deck=first`); await page.click("#deck");
+    await page.waitForSelector("#list a.deck");
+    assert.equal(await page.locator("#new").isVisible(), false, "no folder to put one in");
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); await l.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
 test("an .excalidraw deck: Edit offers the conversion, then edits the new folder under its own id", { skip }, async () => {
   const dir = mkdtempSync(join(tmpdir(), "exd-app-"));
   writeFileSync(join(dir, "demo.excalidraw"), readFileSync(join(ROOT, "examples/snapline/snapline.excalidraw")));

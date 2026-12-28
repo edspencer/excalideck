@@ -5,7 +5,7 @@ const OURS = { "x-excalideck": "1" }; // a page on another site can't send this 
 
 export class ServerStore {
   kind = "server";
-  can = { convert: true };
+  can = { convert: true, create: true };
 
   /** `base` and `EventSource` are for tests: in a page it's the page's own address, and the browser's own. */
   constructor({ base = "", EventSource = globalThis.EventSource } = {}) { this.base = base; this.EventSource = EventSource; }
@@ -43,6 +43,10 @@ export class ServerStore {
   async addImage(id, name, blob) { await this.get(this.imagePath(id, name), { method: "PUT", headers: { ...OURS, "content-type": blob.type }, body: blob }); }
 
   async convert(id) { return (await this.get(`/api/convert/${enc(id)}`, { method: "POST", headers: OURS })).id; }
+
+  async create({ name, folder }) {
+    return (await this.get(`/api/new/${enc(folder)}`, { method: "POST", headers: { ...OURS, "content-type": "application/json" }, body: JSON.stringify({ name }) })).id;
+  }
 
   /**
    * Only while the tab is showing: a browser allows about six connections to one address, and every tab listening

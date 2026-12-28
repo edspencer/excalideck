@@ -20,6 +20,10 @@ It's the same player as `serve`, with the same keys and the same live reload. Th
 and **Edit** opens it in the [slide editor](/editor/), in the same tab.
 <kbd>\\</kbd> shows or hides the sidebar, and <kbd>/</kbd> finds a deck by name.
 
+**New**, above the list of decks, makes a [deck folder](/deck-format/) with one empty slide and opens it in the editor. It goes
+in one of the library's folders, and you choose which if there are several. With no folder in the library there's
+nowhere to put it, so there's no button: `excalideck add <folder>` first.
+
 The **⋯** menu exports the deck: as a `.zip` of its deck folder, which is the whole deck, or as one `.excalidraw` file to
 open in Excalidraw. A deck that is an `.excalidraw` file already only has the second.
 

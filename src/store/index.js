@@ -20,9 +20,11 @@
 //                           page too), and once on connecting. Returns a function that stops it. Without it, a change
 //                           from elsewhere is found out about when a write comes back stale
 //   convert(id)             make a deck folder of an .excalidraw deck. Resolves to the new deck's id
-//   create({ name, files, images })
-//                           a new deck, with one empty slide unless it's given { path: text } and { name: Blob }.
-//                           Resolves to its id. Throws if it doesn't read as a deck
+//   create({ name, folder, files, images })
+//                           a new deck. Resolves to its id. It has one empty slide, or, if the store `can` import, what
+//                           it's given as { path: text } and { name: Blob }; throws if that doesn't read as a deck. A
+//                           store of folders makes it in `folder`, the name of a list() group of kind "folder", and
+//                           throws if there's something by that name already
 //   rename(id, name), remove(id)
 //   exported(id, at)        a full copy of the deck was exported, as it was at `at` (which read() gives). list() then
 //                           gives each deck's `exported`, when that was, and `unexported`, how many changes since

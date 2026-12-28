@@ -6,16 +6,11 @@
 // not at all. Tabs tell each other about changes over a BroadcastChannel.
 import { parseDeck } from "../deck/deck.js";
 import { toExcalidrawScene } from "../deck/compile.js";
-import { imageType, isDeckText, refuseImage } from "./rules.js";
+import { imageType, isDeckText, refuseImage, STARTER } from "./rules.js";
 
 const NAME = "excalideck", VERSION = 1;
 const all = (id) => IDBKeyRange.bound([id], [id, []]); // every [id, …] key: an array sorts after any string
 const got = (req) => new Promise((ok, fail) => { req.onsuccess = () => ok(req.result); req.onerror = () => fail(req.error); });
-
-const STARTER = {
-  "deck.exd": "excalideck 1\nsize 1600x900\nbackground #ffffff\n\nfirst-slide\n",
-  "slides/first-slide.exd": 'slide "First slide"\n',
-};
 
 /** Bytes as a data: URL, which is how a deck model and an .excalidraw file hold images. */
 export function toDataURL(bytes, type) {
@@ -30,7 +25,7 @@ const said = (e) => (e?.name === "QuotaExceededError" ? new Error("this browser 
 
 export class BrowserStore {
   kind = "browser";
-  can = { create: true, rename: true, remove: true };
+  can = { create: true, import: true, rename: true, remove: true };
   #db = null;
   #watching = new Map(); // deck id → the functions to call
   #scenes = new Map(); // deck id → { count, text }: the player asks every second
