@@ -6,8 +6,7 @@
 //     "decks":   [{ "path": "/Users/you/talks/intro.excalidraw", "name": "intro" }] }
 //
 // Every deck gets an id: `<folder name>/<path inside it>` for a folder's decks, `<name>` for a deck listed on its
-// own. The id is what the library's URLs carry (`/?deck=<id>`), and the server only serves a deck that some id names.
-// The slide editor uses the same ids (`/editor/?deck=<id>`, see edit.mjs).
+// own. The id is what the pages' URLs carry (`/editor/?deck=<id>`, `/player/?deck=<id>`), and the server only serves a deck that some id names.
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, relative, resolve, sep } from "node:path";
 import { home } from "./paths.mjs";
@@ -77,27 +76,41 @@ export function scan(dir, depth = 0, prefix = "") {
   return out.sort((a, b) => a.localeCompare(b));
 }
 
+/** When a deck last changed, in ms: its newest file, or folder (a file taken away changes that). 0 if it isn't there. */
+function changedAt(p) {
+  let t = 0;
+  const see = (f) => { try { t = Math.max(t, statSync(f).mtimeMs); } catch { /* it has just gone */ } };
+  if (!isDeckDir(p)) { see(p); return Math.round(t); }
+  for (const sub of ["", "slides", "images"]) {
+    let names;
+    try { names = readdirSync(join(p, sub)); } catch { continue; }
+    see(join(p, sub));
+    for (const f of names) if (!f.startsWith(".")) see(join(p, sub, f));
+  }
+  return Math.round(t);
+}
+
 const deckName = (rel) => basename(rel).replace(/\.(excalidraw|deck)$/, "");
 const isDeck = (p) => isFile(p) || isDeckDir(p);
 
 /**
- * The library as the picker shows it: one group for the decks listed on their own, then one per folder. Each
+ * The library as its page shows it: one group for the decks listed on their own, then one per folder. Each
  * folder's decks are split by the sub-folder they sit in.
- * @returns {{ config: string, groups: Array<{ name, path, kind, missing, decks: Array<{ id, name, dir, path }> }> }}
+ * @returns {{ config: string, groups: Array<{ name, path, kind, missing, decks: Array<{ id, name, dir, path, folder, changed }> }> }}
  */
 export function listLibrary(config, file = configFile()) {
   const { folders, decks } = named(config);
   const groups = [];
   if (decks.length) {
     groups.push({ name: "decks", path: null, kind: "decks", missing: false,
-      decks: decks.map((d) => ({ id: d.name, name: deckName(d.abs), dir: "", path: d.abs, folder: isDeckDir(d.abs), missing: !isDeck(d.abs) })) });
+      decks: decks.map((d) => ({ id: d.name, name: deckName(d.abs), dir: "", path: d.abs, folder: isDeckDir(d.abs), missing: !isDeck(d.abs), changed: changedAt(d.abs) })) });
   }
   for (const f of folders) {
     const missing = !isDir(f.abs);
     groups.push({ name: f.name, path: f.abs, kind: "folder", missing,
       decks: missing ? [] : scan(f.abs).map((rel) => {
         const dir = rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : "";
-        return { id: `${f.name}/${rel}`, name: deckName(rel), dir, path: join(f.abs, rel), folder: !rel.endsWith(".excalidraw") };
+        return { id: `${f.name}/${rel}`, name: deckName(rel), dir, path: join(f.abs, rel), folder: !rel.endsWith(".excalidraw"), changed: changedAt(join(f.abs, rel)) };
       }).sort((a, b) => (a.dir === b.dir ? a.name.localeCompare(b.name) : !a.dir ? -1 : !b.dir ? 1 : a.dir.localeCompare(b.dir))) });
   }
   return { config: file, groups };

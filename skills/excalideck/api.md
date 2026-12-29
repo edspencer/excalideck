@@ -32,8 +32,8 @@ Every drawing method returns a handle `{ el, id, x, y, w, h, cx, cy, right, bott
 | `at` | `[x, y]` canvas position. Default: a grid. Use a far-away position for `camera` |
 | `drift` | `true`: slow camera push-in/sway while the slide is up |
 | `view` | `[x, y, w, h]`: show only that part, scaled to fill the frame (kept 16:9, inside the frame). Same shapes + different view on the next slide = a camera move |
-| `depth` | indent in the library's overview (0 agenda, 1 section divider, 2 its slides…). Parent = nearest slide above with a smaller depth. Declared, never inferred |
-| `series` | id linking consecutive slides that build one picture into a single node in the overview. One run per id |
+| `depth` | indent in the editor's slide list (0 agenda, 1 section divider, 2 its slides…). Parent = nearest slide above with a smaller depth. Declared, never inferred |
+| `series` | id linking consecutive slides that build one picture into a single slide in the slide list. One run per id |
 
 The frame is named `NN title [tags]`, which is what the player reads.
 

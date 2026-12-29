@@ -20,7 +20,8 @@ excalideck edit talk.excalidraw      # an .excalidraw deck: offers to convert it
 It opens on `http://127.0.0.1:5190/`, as a [library](/library/) of that one deck. Given an `.excalidraw` file, the editor offers to convert it into a deck folder
 beside it. Every number and every shape's wobble is kept, so the deck looks and moves the same, and the
 `.excalidraw` file itself is never changed. With `excalideck library` running, you don't need the command:
-pick a deck and press **Edit**. The arrow at the top left goes back to the library.
+click a deck there. The arrow at the top left goes back to all your decks. The deck's name beside it is a menu: switch to
+another deck, or export this one.
 
 ## The slide list
 
@@ -33,6 +34,26 @@ Click a slide to open it. The keyboard stays in the list, so <kbd>↑</kbd> and 
 Excalidraw's tool keys (<kbd>R</kbd> for a rectangle, <kbd>T</kbd> for text and so on) go straight to the canvas.
 Drag slides to reorder them. Right-click one, or press <kbd>Shift</kbd>+<kbd>F10</kbd>, for the rest: a new slide
 (<kbd>Shift</kbd>+<kbd>Cmd</kbd>+<kbd>N</kbd>), duplicate (<kbd>Cmd</kbd>+<kbd>D</kbd>), and a new section above it.
+
+### Nesting and series
+
+In an `.excalidraw` deck, how slides nest comes from two fields in each frame's `customData.excalideck`. excalideck infers neither of them from titles
+or numbers. The deck's author says what the structure is, by hand or by having an agent write it.
+
+```json
+{ "depth": 2, "series": "checkout-flow" }
+```
+
+- **`depth`** (0 if left out) indents a slide. Its parent is the nearest slide above it with a smaller depth, so 0
+  for an agenda, 1 for a section divider and 2 for the section's slides makes a three-level tree.
+- **`series`** links consecutive slides with the same id into one series, such as five slides that build up one
+  picture. In the slide list a series is one slide, at its first slide's depth, with the steps inside it. A series is
+  one run: the same id further on starts a second series, and [`check`](/checking/) warns about it.
+
+From the builder, they're the `depth` and `series` options of [`deck.frame()`](/reference/builder-api/#deckframetitle-options).
+Excalidraw keeps `customData` but has no menu for it, so in a file drawn by hand you add them by editing the JSON.
+
+They're kept when the deck is converted, as the indents and the `series` of its [`deck.exd`](/deck-format/).
 
 ## Drawing on a slide
 

@@ -49,7 +49,7 @@ Usage: excalideck [serve] [deck.excalidraw] [options]
                     command (check, render, …) is given as ./check.
   edit <deck>       the slide editor, in the browser: one slide at a time in Excalidraw, saved to the deck folder as
                     you go. Given an .excalidraw file, it offers to convert it into a folder beside it first.
-  library           every deck in your library, with a picker down the right. The library is the folders and
+  library           every deck in your library: click one to edit it, or present it. The library is the folders and
                     decks in ~/.excalideck/config.json; \`library <folder>…\` shows those folders instead.
   add <path>        put a folder (every deck under it) or one deck in the library. --name to name it.
   remove <name>     take a folder or deck out of the library (the files stay where they are).
@@ -105,12 +105,10 @@ const DECKS_USAGE = `Usage: excalideck decks [--json]
 const LIBRARY_HELP = `excalideck library: every deck you have, in one place.
 
 ${LIBRARY_USAGE}
-It serves a page with the deck on the left, in the same player, keys and live reload as \`excalideck serve\`, and
-its overview down the right: the slides as a tree (from each frame's customData.excalideck depth and series), in
-four views that ⌥1–⌥4 switch between. Click a slide to go there. Click the deck's name for the deck chooser, every
-deck in your library, like Localidraw's canvas picker. A deck's link, /library/?deck=<id>, opens it again; ▶
-presents it on its own, full window; Edit opens it in the slide editor (an .excalidraw file is offered a conversion
-to a deck folder first). \\ shows or hides the sidebar and / finds a deck.
+It serves a page with a card for each deck. Click one to open it in the slide editor, or present it from its card with
+the same player, keys and live reload as \`excalideck serve\`; Esc comes back. An .excalidraw file is presented, and
+offered a conversion to a deck folder so it can be edited. New deck makes one in a folder of the library, ⋯ exports one,
+and / finds one.
 
 The library is ~/.excalideck/config.json, which \`add\` and \`remove\` edit and which you can edit by hand:
 

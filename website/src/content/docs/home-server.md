@@ -32,8 +32,8 @@ services:
 `docker compose up -d` starts it, at `http://<the server's address>:5190`. To update it, run
 `docker compose build --pull --no-cache`, then `docker compose up -d`.
 
-- **`/decks`** is the only folder to mount. Every deck under it is in the library. **New**, above
-  the list of decks, makes one there, or you can put one in the folder yourself.
+- **`/decks`** is the only folder to mount. Every deck under it is in the library. **New deck**
+  makes one there, or you can put one in the folder yourself.
 - **`user`** must be able to write to the folder, or nothing can be saved.
 - **`EXCALIDECK_ALLOW_HOST`** is the name you open it by. Leave it out if you use the IP address.
 

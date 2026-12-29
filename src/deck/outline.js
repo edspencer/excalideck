@@ -6,9 +6,9 @@
 //   slide    one slide as the talk shows it, with its build steps: consecutive lines `slug`, `slug:2`, … are one
 //            row, and so is a run of lines with the same `series=` (slides that build one picture, each its own file)
 //   return   a generated agenda slide inside a section: the talk goes back to the agenda there
-import { parseRef } from "../../src/deck/compile.js";
-import { blockEnd } from "../../src/deck/structure.js";
-import { isSectionStart } from "../../src/deck/agenda.js";
+import { parseRef } from "./compile.js";
+import { blockEnd } from "./structure.js";
+import { isSectionStart } from "./agenda.js";
 
 export const refOf = (slug, step) => (step > 1 ? `${slug}:${step}` : slug);
 

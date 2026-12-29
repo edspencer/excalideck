@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { CaptureUpdateAction, Excalidraw } from "@excalidraw/excalidraw";
 import { Session } from "./session.js";
-import { outline, entryOf, refOf, rowFor } from "./outline.js";
+import { outline, entryOf, refOf, rowFor } from "../../src/deck/outline.js";
 import { openScene, generatedScene, computeSave, filesToWrite, changedIds, plainCanvas, PAGE, page } from "./editing.js";
 import { compileDeck, parseRef } from "../../src/deck/compile.js";
 import { fromScene, openSlide, componentRef, componentOfRef } from "../../src/deck/edit.js";
@@ -16,11 +16,12 @@ import { explainAll } from "./words.js";
 import { Animate } from "./Animate.jsx";
 import { drawThumbs } from "./thumbs.js";
 import { asImage, newPictures } from "./pictures.js";
-import { download, exportZip } from "../../src/store/transfer.js";
+import { download, exportExcalidraw, exportZip } from "../../src/store/transfer.js";
 import { Nav, Menu, VIEWS } from "./Nav.jsx";
 import { Splitter, useWidth, useWindowWidth, CANVAS_MIN } from "./Splitter.jsx";
 import { I } from "./icons.jsx";
 import { Agenda } from "./Agenda.jsx";
+import { DeckMenu } from "./DeckMenu.jsx";
 import { isSectionStart } from "../../src/deck/agenda.js";
 
 const NEVER = CaptureUpdateAction.NEVER;
@@ -34,7 +35,7 @@ const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 const STORE = (key) => `excalideck.unsaved.${key}`;
 const REMIND = 100; // changes since a deck in the browser was last exported before the editor says so
 const DECK = new URLSearchParams(location.search).get("deck") ?? ""; // the deck's id in the library
-const LIBRARY = `/library/?deck=${encodeURIComponent(DECK)}`;
+const LIBRARY = "/library/";
 
 export default function App({ store }) {
   const S = useRef(null); if (!S.current) S.current = new Session(store, DECK);
@@ -110,18 +111,23 @@ export default function App({ store }) {
     try { location.replace(`/editor/?deck=${encodeURIComponent(await store.convert(DECK))}`); } // the new folder has an id of its own
     catch (e) { setPhase("convert"); setOffer((o) => ({ ...o, error: e.message })); }
   }
-  async function exportCopy() {
+  async function exportCopy(as = "zip") {
     setBackup("busy");
-    try { await flush(); const name = await download(exportZip(store, [{ id: DECK, name: session.name }])); session.unexported = 0; say(`Exported ${name}`); }
+    try {
+      await flush();
+      const d = { id: DECK, name: session.name }, name = await download(as === "zip" ? exportZip(store, [d]) : exportExcalidraw(store, d));
+      if (as === "zip") session.unexported = 0; // the .excalidraw file isn't the whole deck
+      say(`Exported ${name}`);
+    }
     catch (e) { say(`Couldn't export it: ${e.message}`, null, "bad"); }
     setBackup("idle");
   }
-  /** Back to the library, saving first. What can't be saved is asked about by the browser as the page goes. */
-  async function toLibrary(ev) {
+  /** Leave for another page, saving first. What can't be saved is asked about by the browser as the page goes. */
+  async function leaveFor(url) { await flush(); location.href = url; }
+  function toLibrary(ev) {
     if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.button) return; // a new tab: this one stays
     ev.preventDefault();
-    await flush();
-    location.href = LIBRARY;
+    leaveFor(LIBRARY);
   }
 
   // ── which slide is open, and its scene ──
@@ -802,7 +808,7 @@ export default function App({ store }) {
   const room = (other) => () => innerWidth - other - CANVAS_MIN;
 
   if (phase === "loading") return <div className="loading">Opening the deck…</div>;
-  if (phase === "error") return <div className="loading"><p>Couldn't open the deck: {status.text}. <a href="/library/">Back to the library</a></p></div>;
+  if (phase === "error") return <div className="loading"><p>Couldn't open the deck: {status.text}. <a href={LIBRARY}>All decks</a></p></div>;
   if (phase === "convert") return (
     <div className="convert">
       <div className="dialog" role="dialog" aria-labelledby="cv-h">
@@ -810,7 +816,7 @@ export default function App({ store }) {
         <p className="hint">The editor works on a deck folder: a small text file per slide, which you and an AI agent can both edit. It goes beside the file, as <b>{offer.target}/</b>. {offer.exists ? "It's there already, from an earlier conversion: it opens as it is." : "Every number and every shape's wobble is kept, so it looks and moves the same."}</p>
         <p className="hint"><b>{offer.file}</b> itself isn't changed.</p>
         {offer.error && <p className="hint" role="alert">Couldn't convert it: {offer.error}</p>}
-        <div className="acts"><a className="btn" href={LIBRARY}>Back to the library</a><button className="btn primary" autoFocus onClick={convertNow}>{offer.exists ? `Open ${offer.target}` : "Convert and edit"}</button></div>
+        <div className="acts"><a className="btn" href={LIBRARY}>All decks</a><button className="btn primary" autoFocus onClick={convertNow}>{offer.exists ? `Open ${offer.target}` : "Convert and edit"}</button></div>
       </div>
     </div>);
 
@@ -823,7 +829,7 @@ export default function App({ store }) {
     <div className={`app${cur?.kind === "component" ? " is-original" : ""}${inspector ? "" : " no-insp"}${floatInsp ? " float-insp" : ""}${inspector && slot ? " dock-style" : phone ? "" : " hide-style"}`}
       style={{ "--nav": `${navShown}px`, "--insp": `${insp}px`, "--inspcol": `${floatInsp ? 0 : insp}px`, ...(slot ? { "--st-top": `${slot.top}px`, "--st-h": `${slot.h}px` } : {}) }}>
       <header className="top">
-        <div className="deckcell"><a className="btn icon ghost" href={LIBRARY} onClick={toLibrary} title="Back to the library" aria-label="Back to the library">{I.back}</a><span className="deckname" title={`Editing the deck folder ${session.name}`}>{deck?.title || session.name.replace(/\.deck$/, "")}</span></div>
+        <div className="deckcell"><a className="btn icon ghost" href={LIBRARY} onClick={toLibrary} title="All decks" aria-label="All decks">{I.back}</a><DeckMenu store={store} id={DECK} name={deck?.title || session.name.replace(/\.deck$/, "")} title={`Editing the deck folder ${session.name}`} go={leaveFor} exportAs={exportCopy} /></div>
         <div className="crumbs">{crumbs.map((t, i) => <span key={i} className={i === crumbs.length - 1 ? "last" : ""}>{t}</span>)}</div>
         <div className="hdr-toast" aria-live="polite">{toast && <div key={toast.id} className={`toast ${toast.kind}`} title={toast.text}>{toast.kind === "agent" && <span className="agent-dot" />}<span className="tx">{toast.text}</span>{toast.action && <button onClick={() => { toast.action[1](); setToastRaw(null); }}>{toast.action[0]}</button>}</div>}</div>
         <Status status={status} />
@@ -843,7 +849,7 @@ export default function App({ store }) {
       <main className="center">
         {session.unexported >= REMIND && backup !== "later" && <div className="banner warn">
           <span>This deck is only in this browser. It has {session.unexported} changes that aren't in any copy you've exported.</span>
-          <button className="btn sm" disabled={backup === "busy"} onClick={exportCopy}>Export a copy</button>
+          <button className="btn sm" disabled={backup === "busy"} onClick={() => exportCopy()}>Export a copy</button>
           <button className="btn sm ghost" onClick={() => setBackup("later")}>Not now</button>
         </div>}
         {recovery && <div className="banner warn">

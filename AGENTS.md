@@ -4,10 +4,11 @@
 
 ```
 player/         the presenter: index.html + player.js (ES module, canvas + rough.js), fonts, vendor
-library/        the deck library page (`excalideck library`): the player in an iframe, with the deck's overview (and a
-                deck chooser below it) in a sidebar. The two talk by postMessage: deck, slide, thumb, go
+library/        the deck library page (`excalideck library`): a card per deck, which opens it in the editor or presents it.
+                previews.js draws the cards' pictures with the player, in a hidden iframe, and keeps them in the browser
 editor/         the slide editor (React + Excalidraw), built by `npm run build:editor` into editor/dist. It, the library
-                and the player are pages of one app at one address, each naming its deck as ?deck=<library id>
+                and the player are pages of one app at one address; the last two name their deck as ?deck=<library id>. What can be
+                done with an open deck belongs in the editor, not the library
 src/store/      how those pages reach decks: index.js says what a store must do, server.js is this machine's decks through
                 the local server, browser.js decks kept in the browser (IndexedDB; not used by the CLI). A page never calls an /api/ path itself. test/store-checks.mjs runs on every store
 src/scene.js    shared by player and CLI: load .excalidraw → slides, element keys, match() between slides
