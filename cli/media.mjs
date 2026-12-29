@@ -49,7 +49,7 @@ export async function runRender(o, out) {
   try {
     const data = readDeckData(o.deckFile);
     const frames = data.elements.filter((e) => e.type === "frame" && !e.isDeleted);
-    const W = frames[0]?.width ?? 1600, H = frames[0]?.height ?? 900;
+    const W = Math.round(frames[0]?.width ?? 1600), H = Math.round(frames[0]?.height ?? 900);
     const page = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: o.scale });
     const count = await gotoFrame(page, srv.base, o.frame ?? 1);
     if (o.frame && (o.frame < 1 || o.frame > count)) return out.error(`there is no slide ${o.frame}: the deck has ${count}`);
