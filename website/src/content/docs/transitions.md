@@ -60,6 +60,9 @@ has to be a number, 0 or more: anything else is ignored, and `excalideck check` 
 - It's scaled by the slide's speed: a delay of 1000 on a `slow` slide is 1.6 seconds.
 - It counts from the start of the slide's entrances, not from the shape before it, so delays don't add up. Matched
   shapes morph and old ones leave as usual.
+- Arriving from a slide with [drift](#drift), the picture eases to a stop first: 0.9 seconds after you press the key in
+  a `fade`, 1.15 in a `morph` or `zoom`, times the slide's speed. In a `fade`, entrances begin at 0.38 seconds, so a
+  delay of 1020 leaves half a second of stillness before the shape.
 - `nostagger` and `fade` still honour delays: they only change the shapes that don't have one.
 - An arrow can have a delay too, but never arrives before both the shapes it joins. An arrow without one waits for
   them as usual, so an arrow to a delayed shape comes in after it.

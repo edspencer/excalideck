@@ -140,6 +140,41 @@ test("in a zoom, a delayed shape waits for the camera to stop and appears in pla
   assert.deepEqual(s.joins.at, s.joins.end, "and appears in place too");
 });
 
+test("leaving or arriving at a drifting slide settles with the arrival, however late the last shape comes, and never jumps", { skip: !pw && "needs Playwright" }, async () => {
+  // [transition, speed, when the arrival ends (ms), when a shape with delay 1500 starts]
+  for (const [transition, speed, arrived, first] of [["fade", 1, 900, 1880], ["fade", 1.6, 1440, 3008], ["morph", 1, 1150, 2150], ["zoom", 1, 1150, 2650], ["camera", 1, 1900, null]]) {
+    for (const [from, to] of [[true, false], [false, true], [true, true]]) {
+      const d = new Deck(), what = `${transition} at ${speed}, drift ${from} to ${to}`;
+      const a = d.frame("Picture", { drift: from }), b = d.frame("First", { transition, speed, drift: to });
+      a.box("Still", { x: 100, y: 100, w: 300, h: 100 }); b.box("Still", { x: 100, y: 100, w: 300, h: 100 });
+      a.box("Grows", { x: 1000, y: 500, w: 200, h: 80 }); b.box("Grows", { x: 900, y: 400, w: 500, h: 200 });
+      b.text("late", { x: 200, y: 700, delay: 1500 }); b.text("last", { x: 200, y: 800, delay: 6000 });
+      const path = await inPlayer(d, () => {
+        const fillText = CanvasRenderingContext2D.prototype.fillText;
+        CanvasRenderingContext2D.prototype.fillText = function (t, x, y) {
+          const m = this.getTransform();
+          (window.__at ??= {})[t] = [m.a * x + m.e, m.d * y + m.f]; // the canvas is never turned
+          return fillText.apply(this, arguments);
+        };
+      }, (page) => page.evaluate(() => {
+        let last; // a slide at rest isn't drawn again: it's where it was
+        const go = () => { window.__at = {}; window.__tick(1000 / 60); last = window.__at.Still ?? last; return { ...window.__at, Still: last }; };
+        while (window.__deck.busy) go();
+        const path = [{ t: 0, at: go() }], t0 = window.__now();
+        window.__deck.go(1);
+        do path.push({ at: go(), t: window.__now() - t0 }); while (window.__deck.busy);
+        for (let i = 0; i < 5; i++) path.push({ at: go(), t: window.__now() - t0 }); // and into the slide at rest
+        return path;
+      }));
+      const move = (p, q) => Math.hypot(p.at.Still[0] - q.at.Still[0], p.at.Still[1] - q.at.Still[1]), end = path.at(-1);
+      if (transition !== "camera") for (let i = 1; i < path.length; i++) assert.ok(move(path[i], path[i - 1]) < 2.5, `${what}: jumps ${move(path[i], path[i - 1]).toFixed(1)}px at ${path[i].t.toFixed(0)}ms`);
+      if (!to) for (const p of path.filter((x) => x.t >= arrived)) assert.ok(move(p, end) < 0.01, `${what}: still moving at ${p.t.toFixed(0)}ms`);
+      if (first != null) { const t = path.find((p) => p.at.late).t; assert.ok(Math.abs(t - first) <= 20, `${what}: the first delayed shape starts at ${t.toFixed(0)}ms`); }
+      if (first != null && from && !to) assert.ok(move(path.find((p) => p.t > arrived / 2), end) > 0.5, `${what}: it does zoom out before that`);
+    }
+  }
+});
+
 test("solid fills follow rough.js's fill rule: ellipses fill, a closed line that crosses itself keeps its hole", { skip: !pw && "needs Playwright" }, async () => {
   const d = new Deck();
   const f = d.frame("Fills");
