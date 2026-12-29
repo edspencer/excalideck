@@ -60,7 +60,7 @@ for (const engine of ["chromium", "firefox", "webkit"]) {
       context.on("console", (m) => { if (/Content.Security.Policy|Refused to/i.test(m.text()) && !known.test(m.text())) wrong.push(m.text()); });
       context.on("request", (r) => { if (!r.url().startsWith(base) && !/^(blob|data):/.test(r.url())) wrong.push(`asked for ${r.url()}`); });
       const opened = () => page.waitForFunction(() => window.__exd?.ed.current?.opened);
-      const menu = async (label) => { await page.click("#more"); await page.click(`#menu button:has-text("${label}")`); };
+      const menu = async (label) => { await page.click(".card .more"); await page.click(`#menu button:has-text("${label}")`); };
 
       await page.goto(`${base}/library/`);
       await page.click("[data-do=new]");
@@ -74,38 +74,36 @@ for (const engine of ["chromium", "firefox", "webkit"]) {
       const player = await (await page.waitForSelector(".present iframe")).contentFrame();
       await player.waitForFunction(() => window.__deck?.count === 1);
       await page.click(".present-hint", { force: true }).catch(() => {});
-      await page.goto(page.url().replace("/editor/", "/library/"));
-      await page.waitForFunction(() => document.querySelectorAll("#tree .row").length === 1);
-      assert.equal(await page.textContent("#deck span"), "First <i>talk</i>");
-      assert.match(await page.textContent("#backup span"), /Not exported yet/);
+      await page.goto(`${base}/library/`);
+      await page.waitForSelector(".card img");
+      assert.equal(await page.textContent(".card .go"), "First <i>talk</i>");
+      assert.match(await page.textContent(".card .about"), /^1 slide · /);
+      assert.match(await page.textContent(".card .backup"), /Not exported yet/);
 
       await menu("Rename");
       await page.fill("#ask input", "Second"); await page.keyboard.press("Enter");
-      await page.waitForFunction(() => document.querySelector("#deck span").textContent === "Second");
-      await page.click("#more");
+      await page.waitForSelector('.card .go:text-is("Second")');
+      await page.click(".card .more");
       const [d] = await Promise.all([page.waitForEvent("download"), page.click('#menu button:has-text(".zip")')]);
       assert.equal(d.suggestedFilename(), "Second.deck.zip");
       const zip = readFileSync(await d.path());
-      await page.waitForFunction(() => /Exported just now\./.test(document.querySelector("#backup span").textContent));
+      await page.waitForFunction(() => /Exported just now$/.test(document.querySelector(".card .backup").textContent));
 
       await menu("Delete");
       assert.match(await page.textContent("#ask p"), /You exported it just now/);
       await page.click("#ask [value=no]");
-      assert.equal(await page.locator("#tree .row").count(), 1, "Cancel keeps it");
+      assert.equal(await page.locator(".card").count(), 1, "Cancel keeps it");
       await menu("Delete"); await page.click("#ask [value=yes]");
       await page.waitForSelector("[data-do=example]");
       await page.setInputFiles("#file", { name: d.suggestedFilename(), mimeType: "application/zip", buffer: zip });
-      await page.waitForFunction(() => document.querySelector("#deck span").textContent === "Second");
-      await page.waitForFunction(() => document.querySelectorAll("#tree .row").length === 1);
+      await page.waitForSelector('.card .go:text-is("Second")'); await page.waitForSelector(".card img");
 
       await page.goto(`${base}/library/`);
       await page.evaluate(async () => { const s = await (await import("/src/store/index.js")).openStore(); for (const d of (await s.list()).groups[0].decks) await s.remove(d.id); });
       await page.reload();
       await page.click("[data-do=example]");
-      await page.waitForFunction(() => document.querySelectorAll("#tree .row").length === 10);
-
       // the editor's reminder, once there's a lot that's only here
-      await page.click("#edit"); await opened();
+      await page.waitForURL(/\/editor\/\?deck=/); await opened();
       assert.equal(await page.locator("text=only in this browser").count(), 0);
       await page.evaluate(() => { window.__exd.session.unexported = 100; });
       await page.click(".top button[aria-pressed]"); // anything that draws the page again

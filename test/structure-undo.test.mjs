@@ -11,7 +11,7 @@ import { setPrecision } from "../src/deck/format.js";
 import { addSlide, duplicateBlock, deleteRow, renameSlide, renameSection, moveBlock, shiftBlock, addSection, deleteSection, slideFrom } from "../src/deck/structure.js";
 import { addStep, deleteStep } from "../src/deck/steps.js";
 import { filesToWrite } from "../editor/src/editing.js";
-import { outline } from "../editor/src/outline.js";
+import { outline } from "../src/deck/outline.js";
 
 setPrecision(15);
 const ROOT = fileURLToPath(new URL("..", import.meta.url));

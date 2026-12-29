@@ -290,8 +290,16 @@ input[type=number]:focus, .fld input:focus, .ag-row input:focus { border-color: 
 .deckcell .btn { flex: none; color: inherit; }
 .deckcell .deckname { min-width: 0; }
 a.btn { text-decoration: none; color: inherit; box-sizing: border-box; }
-.deckname { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: default; }
-.deckname:hover { background: none; }
+.deckmenu { min-width: 0; position: relative; }
+.deckname { display: flex; align-items: center; gap: 5px; max-width: 100%; color: inherit; }
+.deckname span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.deckname svg { flex: none; width: 12px; color: #8a8a94; }
+.deckname[aria-expanded=true] { background: var(--hover); }
+.deckmenu .menu { position: absolute; top: calc(100% + 6px); left: 0; width: 280px; }
+.deckmenu .menu p { margin: 0; padding: 5px 8px 2px; color: var(--muted); font-size: 12px; }
+.deckmenu .menu button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.deckmenu .menu button:focus-visible { background: var(--hover); outline: none; }
+.deckmenu .menu small { display: block; color: var(--muted); font-size: 12px; }
 .ur { display: flex; gap: 2px; }
 .ur .btn.icon { border-color: transparent; }
 .btn.icon:disabled { opacity: .35; }

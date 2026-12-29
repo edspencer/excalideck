@@ -39,8 +39,9 @@ test("Edit opens in the same tab and address, saves, and goes back; decks and ta
     /** Move the slide's box, as a drag would leave it, without waiting for the save. */
     const move = (p, x) => p.evaluate((to) => { const a = window.__exd.api; a.updateScene({ elements: a.getSceneElements().map((e) => (e.id.startsWith("b") ? { ...e, x: e.x + to, version: e.version + 1 } : e)) }); }, x);
 
-    await page.goto(`${base}/library/?deck=${encodeURIComponent("talks/red team/talk.deck")}`);
-    await page.click("#edit");
+    await page.goto(`${base}/library/`);
+    const red = '.card[data-id="talks/red team/talk.deck"]';
+    await page.click(`${red} .go`);
     await opened(page);
     assert.equal(page.url(), `${base}/editor/?deck=${encodeURIComponent("talks/red team/talk.deck")}`);
     assert.equal(context.pages().length, 1, "no new tab");
@@ -51,10 +52,18 @@ test("Edit opens in the same tab and address, saves, and goes back; decks and ta
     await page.waitForURL(/\/library\//);
     assert.match(slide("red team"), /150,100/);
     assert.match(slide("blue"), /100,100/);
-    await page.waitForFunction(() => document.querySelectorAll("#tree .row").length === 2);
 
     // Present, from the editor, plays this deck
-    await page.click("#edit"); await opened(page);
+    await page.click(`${red} .go`); await opened(page);
+    // the menu on its name goes to the other deck, saving first, and says which is which
+    await move(page, 30);
+    await page.click(".deckname");
+    await page.click('.deckmenu [role=menuitem]:has-text("talks/blue")');
+    await page.waitForURL(/talks%2Fblue/); await opened(page);
+    assert.match(slide("red team"), /180,100/);
+    await page.goBack(); await opened(page);
+    const [zip] = await Promise.all([page.waitForEvent("download"), page.click(".deckname").then(() => page.click('.deckmenu [role=menuitem]:has-text(".zip")'))]);
+    assert.equal(zip.suggestedFilename(), "talk.deck.zip");
     await page.click(".top .btn.primary");
     const player = await (await page.waitForSelector(".present iframe")).contentFrame();
     await player.waitForFunction(() => window.__deck?.count === 2);
@@ -113,8 +122,7 @@ test("New makes a deck in the folder that's chosen, and opens it in the editor",
     await page.waitForFunction(() => /already a First\.deck/.test(document.querySelector("#note").textContent));
 
     config.folders.length = 0; config.decks.push({ path: join(dir, "one/First.deck"), name: "first" });
-    await page.goto(`${l.base}/library/?deck=first`); await page.click("#deck");
-    await page.waitForSelector("#list a.deck");
+    await page.goto(`${l.base}/library/`); await page.waitForSelector(".card");
     assert.equal(await page.locator("#new").isVisible(), false, "no folder to put one in");
     assert.deepEqual(errors, []);
   } finally { await browser.close(); await l.close(); rmSync(dir, { recursive: true, force: true }); }
@@ -128,8 +136,8 @@ test("an .excalidraw deck: Edit offers the conversion, then edits the new folder
   const browser = await pw.chromium.launch();
   try {
     const page = await browser.newPage();
-    await page.goto(`${l.base}/library/?deck=talks%2Fdemo.excalidraw`);
-    await page.click("#edit");
+    await page.goto(`${l.base}/library/`);
+    await page.click(".card .convert");
     await page.click(".convert .btn.primary");
     await page.waitForURL(`${l.base}/editor/?deck=${encodeURIComponent("talks/demo.deck")}`);
     await page.waitForFunction(() => window.__exd?.ed.current?.opened);
@@ -179,9 +187,9 @@ test("the library exports a deck folder as a zip that a browser store imports, b
   const l = await listen(server, 0), browser = await pw.chromium.launch();
   try {
     const page = await (await browser.newContext()).newPage();
-    await page.goto(`${l.base}/library/?deck=talks/talk.deck`);
+    await page.goto(`${l.base}/library/`);
     assert.equal(await page.isVisible("#import"), false, "nothing to import into here");
-    const pick = async (p, label) => { await p.click("#more"); const [d] = await Promise.all([p.waitForEvent("download"), p.click(`#menu button:has-text("${label}")`)]); return d; };
+    const pick = async (p, label) => { await p.click(".card .more"); const [d] = await Promise.all([p.waitForEvent("download"), p.click(`#menu button:has-text("${label}")`)]); return d; };
     const zipped = await pick(page, ".zip");
     assert.equal(zipped.suggestedFilename(), "talk.deck.zip");
     const path = join(dir, "talk.deck.zip"); await zipped.saveAs(path);
@@ -190,16 +198,13 @@ test("the library exports a deck folder as a zip that a browser store imports, b
     const web = await (await hosted(browser)).newPage();
     await web.goto(`${l.base}/library/`);
     await web.setInputFiles("#file", path);
-    await web.waitForFunction(() => document.querySelector("#tree .row .t")?.textContent === "One <b>");
-    await web.waitForSelector("#stage iframe");
-    const bytes = readFileSync(path).toString("base64");
-    await web.waitForFunction(() => document.querySelector("#stage iframe").contentWindow.__deck?.count === 1);
-    await web.evaluate((b) => { // on the player, which would otherwise play it
-      const w = document.querySelector("#stage iframe").contentWindow, dt = new DataTransfer();
+    await web.waitForSelector(".card .go:text-is('talk')"); await web.waitForSelector(".card img");
+    await web.evaluate((b) => {
+      const dt = new DataTransfer();
       dt.items.add(new File([Uint8Array.from(atob(b), (c) => c.charCodeAt(0))], "again.zip"));
-      w.dispatchEvent(new w.DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true }));
-    }, bytes);
-    await web.waitForFunction(() => document.querySelectorAll("#list a.deck").length === 2);
+      document.body.dispatchEvent(new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true }));
+    }, readFileSync(path).toString("base64"));
+    await web.waitForFunction(() => document.querySelectorAll(".card").length === 2);
     await web.setInputFiles("#file", { name: "x.zip", mimeType: "application/zip", buffer: Buffer.from("no") });
     await web.waitForFunction(() => /isn't a zip/.test(document.querySelector("#note").textContent));
   } finally { await browser.close(); await l.close(); rmSync(dir, { recursive: true, force: true }); }
@@ -235,10 +240,10 @@ for (const engine of ["chromium", "firefox", "webkit"]) {
       const text = (p) => p.evaluate(() => window.__exd.session.texts["slides/one.exd"]);
       await page.goto(`${l.base}/library/`);
       const id = await makeDeck(page, "My talk");
-      await page.goto(`${l.base}/library/?deck=${id}`);
-      await page.waitForFunction(() => document.querySelectorAll("#tree .row").length === 2);
-      assert.equal((await page.textContent("#deck")).trim(), "My talk");
-      await page.click("#edit"); await opened(page);
+      await page.reload();
+      await page.waitForSelector(".card img");
+      assert.match(await page.textContent(".card .about"), /^2 slides · edited/);
+      await page.click('.card .go:text-is("My talk")'); await opened(page);
       const other = await context.newPage();
       await other.goto(`${l.base}/editor/?deck=${id}`); await opened(other);
       // each tab moves a different shape, one after the other: both end up with both

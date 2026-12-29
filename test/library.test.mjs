@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -160,43 +160,62 @@ test("a deck folder is one deck: listed, served compiled, opened in the editor; 
   } finally { rmSync(dir, { recursive: true, force: true }); rmSync(home, { recursive: true, force: true }); }
 });
 
-test("the sidebar's overview shows the deck as a tree with thumbnails, and clicking a slide goes there", { skip: !pw && "needs Playwright" }, async () => {
-  const dir = mkdtempSync(join(tmpdir(), "excalideck-ov-"));
+test("the library page: a card per deck, with a picture, the editor's slide count, and the latest changed first", { skip: !pw && "needs Playwright" }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "excalideck-ov-")), put = (rel, body) => { mkdirSync(join(dir, rel, ".."), { recursive: true }); writeFileSync(join(dir, rel), body); };
   const d = new Deck();
-  d.frame("Agenda").box("Agenda", { x: 600, y: 400, w: 400, h: 100 });
-  d.frame("Part one", { depth: 1 }).box("One", { x: 600, y: 400, w: 400, h: 100 });
-  for (const n of [1, 2, 3]) d.frame(`Build ${n}`, { depth: 2, series: "build" }).box(`Step ${n}`, { x: 200 + n * 300, y: 400, w: 250, h: 100 });
-  d.frame("Wrap up").box("Done", { x: 600, y: 400, w: 400, h: 100 });
-  d.save(join(dir, "talk.excalidraw"));
-  const { server } = createServer({ root: ROOT, version: "0.0.0", library: { config: { folders: [{ path: dir, name: "talks" }], decks: [] } } });
-  const l = await listen(server, 0);
-  const browser = await pw.chromium.launch();
+  for (const n of ["One", "Two", "Three"]) d.frame(n).box(n, { x: 600, y: 400, w: 400, h: 100 });
+  d.save(join(dir, "single.excalidraw"));
+  put("sub/steps.deck/deck.exd", "excalideck 1\nsize 1600x900\nbackground #ffffff\n\none\none:2\none:3\ntwo\n");
+  put("sub/steps.deck/slides/one.exd", 'slide "One <b>"\nrect b "Box" 100,100 400x200\nstep\nrect c "More" 600,100 400x200\nstep\nrect d "Again" 1100,100 300x200\n');
+  put("sub/steps.deck/slides/two.exd", 'slide "Two"\nrect b "Box" 100,100 400x200\n');
+  put("broken.deck/deck.exd", "nonsense\n");
+  const old = new Date(Date.now() - 3 * 86400000); utimesSync(join(dir, "single.excalidraw"), old, old);
+  const config = { folders: [{ path: dir, name: "talks" }], decks: [{ path: join(dir, "gone.excalidraw"), name: "gone" }] };
+  const { server } = createServer({ root: ROOT, version: "0.0.0", library: { config } });
+  const l = await listen(server, 0), browser = await pw.chromium.launch();
   try {
-    const page = await browser.newPage({ viewport: { width: 1200, height: 700 } });
-    await page.goto(`${l.base}/library/?deck=${encodeURIComponent("talks/talk.excalidraw")}`);
-    await page.waitForFunction(() => document.querySelectorAll("#tree .row").length > 0);
-    const rows = () => page.$$eval("#tree .row", (rs) => rs.map((r) => r.querySelector(".t").textContent));
-    // On slide 1: the agenda is open, Part one and the series are shut.
-    assert.deepEqual(await rows(), ["Agenda", "Part one", "Wrap up"]);
-    assert.equal(await page.textContent("#stats"), "6 slides · 2 sections · 1 series");
-    await page.click("#tree .row:has-text('Part one') .caret");
-    assert.deepEqual(await rows(), ["Agenda", "Part one", "Build 1", "Wrap up"]);
-    await page.click("#tree .row:has-text('Build 1') .caret");
-    assert.deepEqual(await rows(), ["Agenda", "Part one", "Build 1", "Build 2", "Build 3", "Wrap up"]);
-    // Clicking a slide tells the player to go there, and the player's answer moves the highlight.
-    await page.click("#tree .row:has-text('Build 3')");
-    const player = page.frame({ url: /\/player\// });
-    await page.waitForFunction(() => document.querySelector("#tree .row.on .t")?.textContent === "Build 3");
-    assert.equal(await player.evaluate(() => window.__deck.idx), 4);
-    // The other views draw from thumbnails the player makes; the chooser is a page below the overview.
-    await page.click("#views [data-view=map]");
-    await page.waitForFunction(() => [...document.querySelectorAll("#tree .cell img")].every((i) => i.src.startsWith("data:image/")) && document.querySelectorAll("#tree .cell").length === 6);
-    assert.equal(await page.evaluate(() => localStorage.getItem("excalideck.library.view")), "map");
-    assert.deepEqual(await page.$$eval("#tree .sec .h b", (bs) => bs.map((b) => b.textContent)), ["Agenda", "Wrap up"]);
-    await page.click("#deck");
-    assert.equal(await page.isVisible("#find"), true);
-    assert.equal(await page.isVisible("#tree"), false);
-    await page.click("#back");
-    assert.equal(await page.isVisible("#tree"), true);
+    const page = await browser.newPage({ viewport: { width: 1200, height: 700 } }), errors = [];
+    page.setDefaultTimeout(8000); page.on("pageerror", (e) => errors.push(e.message));
+    const card = (name) => page.locator(".card", { has: page.locator(`.go:text-is("${name}")`) });
+    await page.goto(`${l.base}/library/`);
+    await card("steps").locator("img").waitFor(); await card("single").locator("img").waitFor();
+    assert.match(await card("steps").locator("img").getAttribute("src"), /^data:image\//);
+    assert.equal(await card("steps").locator(".about").textContent(), "sub/ · 2 slides · edited just now", "a slide's steps are one slide, as in the editor");
+    assert.equal(await card("single").locator(".about").textContent(), "Single file · 3 slides · edited 3 days ago");
+    assert.equal((await page.$$eval(".go", (as) => as.map((a) => a.textContent))).at(-1), "single", "the oldest is last");
+    assert.match(await page.textContent(".card.gone"), /Missing/);
+    assert.equal(await card("broken").locator("img").count(), 0, "a deck that doesn't read still has its card");
+
+    // kept until the deck changes: the next visit draws nothing
+    const drawn = []; page.on("request", (r) => { if (/player\/\?static/.test(r.url())) drawn.push(decodeURIComponent(r.url())); });
+    await page.reload();
+    await card("steps").locator("img").waitFor(); await card("single").locator("img").waitFor();
+    assert.deepEqual(drawn.filter((u) => !/broken/.test(u)), []);
+    const before = await card("steps").locator("img").getAttribute("src");
+    put("sub/steps.deck/slides/one.exd", 'slide "One"\nrect b "Changed" 100,100 900x600\nstep\nrect c "More" 600,100 400x200\nstep\nrect d "Again" 1100,100 300x200\n');
+    await page.waitForFunction((was) => { const i = [...document.querySelectorAll(".card")].find((c) => c.dataset.id.includes("steps"))?.querySelector("img"); return i && i.src !== was; }, before);
+
+    await page.keyboard.press("/"); await page.keyboard.type("sing");
+    assert.deepEqual(await page.$$eval(".go", (as) => as.map((a) => a.textContent)), ["single"]);
+    await page.keyboard.press("Escape");
+
+    // a single file is presented where you are, and Esc, or Back, comes back
+    for (const back of [() => page.keyboard.press("Escape"), () => page.goBack()]) {
+      await card("single").locator(".go").click();
+      await page.frameLocator("#presenting iframe").locator("canvas").waitFor();
+      const player = page.frames().find((f) => f !== page.mainFrame() && /watch/.test(f.url()));
+      await player.waitForFunction(() => window.__deck?.count === 3);
+      assert.match(page.url(), /\/player\/\?deck=talks%2Fsingle/);
+      await page.keyboard.press("ArrowRight"); await player.waitForFunction(() => window.__deck.idx === 1);
+      await back();
+      await page.waitForFunction(() => !document.querySelector("#presenting"));
+      assert.equal(new URL(page.url()).pathname, "/library/");
+    }
+    // old links
+    await page.goto(`${l.base}/library/?deck=talks%2Fsub%2Fsteps.deck`); await page.waitForURL(/\/editor\/\?deck=talks%2Fsub%2Fsteps\.deck/);
+    await page.goto(`${l.base}/library/?deck=talks%2Fsingle.excalidraw`); await page.waitForURL(/\/player\/\?deck=talks%2Fsingle/);
+    await page.goto(`${l.base}/library/?deck=nope`);
+    await page.waitForFunction(() => /isn't in the library/.test(document.querySelector("#note").textContent));
+    assert.deepEqual(errors, []);
   } finally { await browser.close(); await l.close(); rmSync(dir, { recursive: true, force: true }); }
 });

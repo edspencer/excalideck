@@ -1,7 +1,8 @@
 // Where the decks are kept. The library, the editor and the player reach decks only through a store, so the same three
 // pages work on whatever is behind it. Every store has:
 //
-//   list()                  { groups: [{ name, path, kind, missing, decks: [{ id, name, dir, path, … }] }], config }
+//   list()                  { groups: [{ name, path, kind, missing, decks: [{ id, name, dir, path, folder, changed, … }] }], config }
+//                           `folder`: it's a deck folder, not an .excalidraw file. `changed`: when it last did, in ms
 //   read(id)                { name, key, files: { path: { text, hash } }, images: { name: version } }, or { convert }
 //                           for a deck the editor has to convert first. `key` is the deck's own, whatever its id: what a
 //                           page keeps in this browser about a deck is filed by it. Throws if there's no such deck

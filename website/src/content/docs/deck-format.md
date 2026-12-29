@@ -126,7 +126,7 @@ section extras
   appendix
 ```
 
-`title` names the deck; without it, the folder's name is used. Indentation is the [overview](/library/)'s depth.
+`title` names the deck; without it, the folder's name is used. Indentation is the slide's depth in the [slide list](/editor/#the-slide-list).
 `flow:2` is the second step of `slides/flow.exd`. A `section` line starts a section; the slides indented under it are
 its own.
 

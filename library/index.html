@@ -3,204 +3,98 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>excalideck library</title>
+  <title>Decks · Excalideck</title>
   <style>
-    /* The sidebar, styled after Localidraw's Canvases sidebar (which is Excalidraw's own) so the two feel alike. */
     :root {
-      --primary: #6965db; --primary-dark: #3d3ab0; --primary-light: #e3e2fe; --rail: #c9c7f7; --text: #1b1b1f; --muted: #6b6b75;
-      --faint: #a0a0aa; --line: #e9ecef; --panel: #fff; --hover: #f1f0ff; --w: 320px;
+      --primary: #6965db; --primary-dark: #3d3ab0; --primary-light: #e3e2fe; --text: #1b1b1f; --muted: #6b6b75;
+      --line: #e4e6ea; --hover: #f1f0ff;
     }
-    html, body { margin: 0; height: 100%; overflow: hidden; font: 14px/1.4 system-ui, sans-serif; color: var(--text); }
-    body { display: grid; grid-template-columns: 1fr var(--w); }
-    body.closed { grid-template-columns: 1fr 0; }
-    #stage { position: relative; min-width: 0; background: #fff; }
-    #stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
-    #empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); text-align: center; padding: 40px; }
-    #empty h1 { font-size: 22px; color: var(--text); margin: 0 0 10px; font-weight: 600; }
-    #empty code, aside code { background: #f4f4f8; padding: 1px 5px; border-radius: 4px; font-size: 12.5px; }
-    #empty pre { text-align: left; background: #f4f4f8; padding: 12px 16px; border-radius: 8px; font-size: 12.5px; }
-    aside { border-left: 1px solid var(--line); background: var(--panel); min-width: 0; overflow: hidden; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
-    body.closed aside { visibility: hidden; }
-    .page { display: flex; flex-direction: column; min-height: 0; grid-area: 1 / 1; }
-    body.picking #overview, body:not(.picking) #picker { display: none; }
-    header { display: flex; align-items: center; gap: 6px; padding: 10px 10px 8px 14px; border-bottom: 1px solid #f1f1f4; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; font: 14px/1.4 system-ui, sans-serif; color: var(--text); background: #fafafc; display: flex; flex-direction: column; }
+    [hidden] { display: none !important; }
+    code { background: #f0f0f5; padding: 1px 5px; border-radius: 4px; font-size: 12.5px; word-break: break-all; }
+
     .btn {
-      border: 1px solid var(--line); background: #fff; color: var(--text); border-radius: 8px; height: 30px; min-width: 30px;
-      padding: 0 8px; cursor: pointer; font: inherit; font-size: 13px; display: inline-grid; place-items: center;
-      text-decoration: none; box-sizing: border-box;
+      border: 1px solid var(--line); background: #fff; color: var(--text); border-radius: 8px; height: 32px; padding: 0 11px; cursor: pointer;
+      font: inherit; font-size: 13px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; text-decoration: none;
     }
     .btn:hover { background: var(--hover); border-color: var(--primary-light); }
-    .btn[disabled] { opacity: .45; cursor: default; background: #fff; }
-    .title {
-      flex: 1; min-width: 0; display: flex; align-items: center; gap: 5px; border: 0; background: none; font: inherit; font-size: 15px;
-      font-weight: 700; color: var(--text); padding: 4px 6px; margin-left: -6px; border-radius: 6px; cursor: pointer; text-align: left;
-    }
-    .title span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .title svg { flex: none; width: 12px; height: 12px; color: #8a8a94; }
-    .title:hover { background: var(--hover); }
-    #back svg { width: 14px; height: 14px; color: var(--primary); }
-    #back[hidden] { display: none; }
-    .static-title { flex: 1; font-size: 15px; font-weight: 700; color: var(--primary); padding-left: 2px; }
-    footer { border-top: 1px solid #f1f1f4; padding: 5px 8px 5px 14px; color: var(--muted); font-size: 12px; display: flex; gap: 8px; align-items: center; min-height: 36px; }
-    footer .stats { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    footer code { word-break: break-all; }
-
-    /* ── the ⋯ menu, and what it says back ── */
-    #menu { position: fixed; z-index: 5; min-width: 230px; padding: 5px; background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 28px rgba(0,0,0,.14); }
-    #menu[hidden] { display: none; }
-    #menu button { display: block; width: 100%; border: 0; background: none; text-align: left; font: inherit; color: var(--text); padding: 7px 10px; border-radius: 6px; cursor: pointer; }
-    #menu button:hover, #menu button:focus-visible { background: var(--hover); outline: none; }
-    #menu small { display: block; color: var(--muted); font-size: 12px; }
-    #note { position: fixed; z-index: 6; left: 50%; bottom: 22px; transform: translateX(-50%); max-width: min(560px, 90vw); background: #1b1b1f; color: #fff; padding: 9px 14px; border-radius: 9px; font-size: 13.5px; }
-    #note[hidden] { display: none; }
-    body.dropping #stage::after { content: "Drop to import"; position: absolute; inset: 12px; z-index: 4; display: grid; place-items: center; border: 2px dashed var(--primary); border-radius: 12px; background: rgba(227,226,254,.85); color: var(--primary-dark); font-size: 20px; font-weight: 600; }
-
     .btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 600; }
     .btn.primary:hover { background: var(--primary-dark); }
     .btn.danger { background: #c92a2a; border-color: #c92a2a; }
     .btn.danger:hover { background: #a61e1e; }
-    #ask { border: 0; border-radius: 12px; padding: 20px 22px; width: min(400px, 88vw); box-sizing: border-box; box-shadow: 0 12px 40px rgba(0,0,0,.22); color: var(--text); }
+    .btn:focus-visible, .go:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+    header { position: sticky; top: 0; z-index: 3; min-height: 60px; padding: 10px 32px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; background: #fff; border-bottom: 1px solid var(--line); }
+    header h1 { font-size: 17px; margin: 0; flex: 1; }
+    #find { width: 300px; max-width: 100%; height: 34px; border: 1px solid var(--line); border-radius: 8px; padding: 0 12px; font: inherit; background: #fff; }
+    #find:focus { outline: 2px solid var(--primary-light); border-color: var(--primary); }
+    #warn { padding: 10px 32px; background: #fff4d6; color: #6b4a00; }
+
+    /* ── the decks ── */
+    main { flex: 1; width: 100%; max-width: 1360px; margin: 0 auto; padding: 22px 32px; display: flex; flex-direction: column; }
+    h2 { font-size: 14px; margin: 6px 0 12px; overflow-wrap: anywhere; }
+    h2 small { font-weight: 400; color: var(--muted); margin-left: 6px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 20px; margin-bottom: 28px; }
+    .none { color: var(--muted); margin: 0 0 28px; }
+    .card { position: relative; min-width: 0; background: #fff; border: 1px solid var(--line); border-radius: 12px; }
+    .card:not(.gone):hover, .card:focus-within { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-light); }
+    .card.gone { opacity: .55; }
+    .pic { position: relative; aspect-ratio: 16 / 9; box-shadow: 0 1px var(--line); border-radius: 11px 11px 0 0; overflow: hidden; background: #f3f3f7; }
+    .pic img { width: 100%; height: 100%; object-fit: contain; display: block; background: #fff; }
+    .cap { display: flex; align-items: center; gap: 6px; padding: 10px 8px 10px 13px; }
+    .cap > div { flex: 1; min-width: 0; }
+    .cap small { display: block; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .cap:has(.convert) .about { white-space: normal; }
+    .cap small.due { color: #8a5a00; font-weight: 600; }
+    .go { display: block; font-weight: 700; color: inherit; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .go::after { content: ""; position: absolute; inset: 0; border-radius: 12px; } /* the whole card opens the deck */
+    .card .btn { position: relative; z-index: 1; height: 28px; font-size: 12px; padding: 0 9px; }
+    .card .more { border-color: transparent; font-size: 15px; }
+    .card .present { position: absolute; right: 10px; bottom: 10px; height: 32px; font-size: 13px; padding: 0 12px; opacity: 0; }
+    .card:hover .present, .card:focus-within .present { opacity: 1; }
+    @media (hover: none) { .card .present { opacity: 1; } }
+
+    #empty { margin: auto; text-align: center; color: var(--muted); max-width: 540px; padding: 30px 0; }
+    #empty h1 { font-size: 22px; color: var(--text); margin: 0 0 10px; }
+    #empty pre { text-align: left; background: #f0f0f5; padding: 12px 16px; border-radius: 8px; font-size: 12.5px; overflow: auto; }
+    #empty .acts { justify-content: center; flex-wrap: wrap; margin: 20px 0; } #empty .fine { font-size: 12.5px; }
+    footer { padding: 12px 32px; color: var(--muted); font-size: 12.5px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; border-top: 1px solid var(--line); background: #fff; }
+
+    /* ── a deck's ⋯ menu, questions, and what it says back ── */
+    #menu { position: fixed; z-index: 5; min-width: 230px; padding: 5px; background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 28px rgba(0,0,0,.14); }
+    #menu button { display: block; width: 100%; border: 0; background: none; text-align: left; font: inherit; color: var(--text); padding: 7px 10px; border-radius: 6px; cursor: pointer; }
+    #menu button:hover, #menu button:focus-visible { background: var(--hover); outline: none; }
+    #menu small { display: block; color: var(--muted); font-size: 12px; }
+    #note { position: fixed; z-index: 6; left: 50%; bottom: 22px; transform: translateX(-50%); max-width: min(560px, 90vw); background: #1b1b1f; color: #fff; padding: 9px 14px; border-radius: 9px; font-size: 13.5px; }
+    body.dropping::after { content: "Drop to import"; position: fixed; inset: 12px; z-index: 4; display: grid; place-items: center; border: 2px dashed var(--primary); border-radius: 12px; background: rgba(227,226,254,.85); color: var(--primary-dark); font-size: 20px; font-weight: 600; }
+    #ask { border: 0; border-radius: 12px; padding: 20px 22px; width: min(400px, 88vw); box-shadow: 0 12px 40px rgba(0,0,0,.22); color: var(--text); }
     #ask::backdrop { background: rgba(27,27,31,.32); }
-    #ask h2 { font-size: 17px; margin: 0 0 8px; overflow-wrap: anywhere; } #ask p { margin: 0 0 14px; color: var(--muted); } #ask p:empty { display: none; }
-    #ask input, #ask select { box-sizing: border-box; width: 100%; height: 36px; font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 0 10px; margin-bottom: 14px; }
-    #ask select { background: #fff; }
-    #ask input[hidden], #ask select[hidden] { display: none; } #ask :is(input, select):focus { outline: 2px solid var(--primary-light); border-color: var(--primary); }
+    #ask h2 { font-size: 17px; margin: 0 0 8px; } #ask p { margin: 0 0 14px; color: var(--muted); } #ask p:empty { display: none; }
+    #ask input, #ask select { width: 100%; height: 36px; font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 0 10px; margin-bottom: 14px; background: #fff; }
+    #ask :is(input, select):focus { outline: 2px solid var(--primary-light); border-color: var(--primary); }
     .acts { display: flex; gap: 8px; justify-content: flex-end; }
     .yes-first { flex-direction: row-reverse; justify-content: flex-start; } /* first in the page, so Enter presses it */
-    .start { max-width: 520px; } .start .acts { justify-content: center; margin: 20px 0; } .start .btn { height: 36px; padding: 0 14px; } .start .fine { font-size: 12.5px; }
-    #new[hidden], #import[hidden] { display: none; }
-    #backup { display: flex; align-items: center; gap: 8px; padding: 7px 8px 7px 14px; border-top: 1px solid #f1f1f4; font-size: 12px; color: var(--muted); }
-    #backup[hidden] { display: none; } #backup span { flex: 1; } #backup .btn { height: 26px; font-size: 12px; }
-    #backup.due { background: #fff4d6; color: #6b4a00; }
 
-    /* ── the deck chooser ── */
-    #find { box-sizing: border-box; min-width: 0; margin: 10px 12px 8px; height: 32px; border: 1px solid var(--line); border-radius: 8px; padding: 0 10px; font: inherit; outline: none; }
-    #find:focus { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary-light); }
-    #list { flex: 1; overflow: auto; padding: 0 8px 12px; }
-    .group { margin-top: 10px; }
-    .group > h3 {
-      margin: 0; padding: 4px 8px; font-size: 13px; font-weight: 700; color: var(--primary);
-      display: flex; gap: 6px; align-items: baseline;
-    }
-    .group > h3 small { color: var(--muted); font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
-    .group.missing > h3 { color: var(--muted); }
-    .sub { margin: 6px 0 0; padding: 2px 8px 2px 16px; font-size: 12px; color: var(--muted); font-weight: 600; }
-    a.deck {
-      display: flex; align-items: center; height: 2rem; padding: 0 8px 0 16px; border-radius: 6px; color: inherit;
-      text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-    }
-    .sub + a.deck, .sub ~ a.deck { padding-left: 26px; }
-    a.deck:hover { background: var(--hover); }
-    a.deck.on { background: var(--primary-light); font-weight: 600; }
-    a.deck.gone { color: var(--muted); text-decoration: line-through; }
-    #open { position: fixed; right: 12px; top: 12px; z-index: 2; display: none; box-shadow: 0 1px 4px rgba(0,0,0,.12); }
-    body.closed #open { display: inline-grid; }
-    #warn { margin: 0 12px 8px; padding: 6px 10px; border-radius: 6px; background: #fff4e6; color: #a65b00; font-size: 12.5px; }
-    #warn:empty { display: none; }
-
-    /* ── the overview ── */
-    #tree { flex: 1; overflow: auto; padding: 6px 6px 16px; font-size: 13px; }
-    #tree .none { color: var(--muted); padding: 12px 10px; }
-    .caret { flex: none; width: 16px; height: 16px; display: grid; place-items: center; color: #8a8a94; border-radius: 4px; }
-    .caret svg { width: 10px; height: 10px; }
-    .caret.open svg { transform: rotate(90deg); }
-    .caret:not(:empty):hover { background: rgba(0,0,0,.06); }
-    .stk { width: 13px; height: 13px; color: var(--primary); flex: none; }
-    .cnt { color: var(--faint); font-size: 11.5px; margin-right: 4px; }
-    .scnt { color: var(--primary); font-size: 11.5px; font-weight: 600; }
-    .n { color: var(--faint); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-    [data-i] { cursor: pointer; }
-    .l0 > .t { font-weight: 700; } .l1 > .t { font-weight: 600; }
-    img.th { display: block; background: #f6f6f9; }
-    /* Outline */
-    .row { display: flex; align-items: center; gap: 4px; height: 24px; padding-right: 8px; border-radius: 5px; white-space: nowrap; }
-    .row:hover { background: #f5f5fa; }
-    .row .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-    .row.on { background: var(--primary-light); } .row.on .t { color: var(--primary-dark); }
-    .rail { position: relative; }
-    .rail::before { content: ""; position: absolute; top: 3px; bottom: 3px; width: 2px; border-radius: 2px; background: var(--rail); left: var(--rl); }
-    /* Filmstrip */
-    .fs { display: flex; align-items: flex-start; padding: 5px 8px 5px 0; }
-    .fs .g { width: 34px; flex: none; padding-right: 6px; color: #8a8a94; font-size: 11.5px; font-variant-numeric: tabular-nums;
-      display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
-    .fs .b { flex: 1; min-width: 0; }
-    .card { position: relative; z-index: 0; }
-    .card img { width: 100%; aspect-ratio: 16 / 9; object-fit: contain; border: 1px solid #dcdce4; border-radius: 4px; box-sizing: border-box; }
-    .fs.on .card img { outline: 3px solid var(--primary); outline-offset: 1px; }
-    .card.stack::before, .card.stack::after { content: ""; position: absolute; inset: 0; border: 1px solid #d0d0da; border-radius: 4px; background: #fafafd; }
-    .card.stack::before { transform: translate(6px, -6px); z-index: -2; }
-    .card.stack::after { transform: translate(3px, -3px); z-index: -1; }
-    .badge { position: absolute; right: 5px; bottom: 5px; background: var(--primary); color: #fff; font-size: 11px; font-weight: 700; padding: 0 6px;
-      height: 17px; border-radius: 9px; display: flex; gap: 3px; align-items: center; }
-    .badge .stk { color: #fff; width: 11px; height: 11px; }
-    .cap { font-size: 12px; color: var(--muted); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .l0 .cap { font-weight: 700; color: var(--text); } .l1 .cap { font-weight: 600; color: var(--text); }
-    .srail { border-left: 2px solid var(--rail); padding-left: 6px; }
-    /* Rows + strips */
-    .tr { display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 3px 8px 3px 0; border-radius: 6px; }
-    .tr:hover { background: #f5f5fa; }
-    .tr img.th { width: 54px; height: 30.4px; object-fit: contain; border: 1px solid #e2e2ea; border-radius: 3px; flex: none; }
-    .tr .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .tr.on { background: var(--primary-light); }
-    .ser { padding: 4px 8px 6px 0; border-radius: 6px; }
-    .ser .h { display: flex; align-items: center; gap: 5px; height: 22px; }
-    .ser .h .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .strip { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 3px; }
-    .strip img.th { width: 40px; height: 22.5px; object-fit: contain; border: 1px solid #e2e2ea; border-radius: 3px; box-sizing: border-box; }
-    .strip img.on { outline: 2px solid var(--primary); outline-offset: 1px; border-color: var(--primary); }
-    /* Section map */
-    .sec { margin: 4px 4px 12px; }
-    .sec .h { display: flex; align-items: baseline; gap: 6px; padding: 2px 4px 5px; }
-    .sec .h b { font-size: 13px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .sec.cur .h b { color: var(--primary-dark); }
-    .grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px 4px; }
-    .cell { position: relative; padding-bottom: 5px; }
-    .cell img { width: 100%; aspect-ratio: 16 / 9; object-fit: contain; border: 1px solid #e2e2ea; border-radius: 3px; box-sizing: border-box; }
-    .cell.on img { outline: 2px solid var(--primary); outline-offset: 1px; border-color: var(--primary); }
-    .cell.hub img { opacity: .55; }
-    .cell .bar { position: absolute; left: -2px; right: -2px; bottom: 0; height: 3px; background: #a5a2f0; }
-    .cell .bar.s { left: 2px; border-radius: 2px 0 0 2px; } .cell .bar.e { right: 2px; border-radius: 0 2px 2px 0; }
-    .cell .bar.s.e { border-radius: 2px; }
-    /* The view switcher */
-    .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; padding: 2px; gap: 1px; background: #fff; flex: none; }
-    .seg button { border: 0; background: none; width: 26px; height: 24px; border-radius: 6px; display: grid; place-items: center; color: var(--muted); cursor: pointer; padding: 0; }
-    .seg button svg { width: 15px; height: 15px; }
-    .seg button:hover { background: var(--hover); }
-    .seg button.on { background: var(--primary-light); color: var(--primary-dark); }
+    /* ── presenting ── */
+    #presenting { position: fixed; inset: 0; z-index: 10; background: #fff; }
+    #presenting iframe { width: 100%; height: 100%; border: 0; display: block; }
+    #presenting p { position: absolute; left: 50%; top: 16px; transform: translateX(-50%); margin: 0; background: rgba(30,30,40,.85); color: #fff; font-size: 13px; padding: 7px 14px; border-radius: 8px; pointer-events: none; transition: opacity .6s; }
+    #presenting p.gone { opacity: 0; }
+    #drawing { position: fixed; left: -5000px; top: 0; width: 1600px; height: 900px; border: 0; visibility: hidden; pointer-events: none; }
+    @media (max-width: 640px) { header, main, footer, #warn { padding-left: 16px; padding-right: 16px; } #find { order: 1; width: 100%; } }
   </style>
 </head>
 <body>
-  <main id="stage">
-    <div id="empty" hidden></div>
-  </main>
-  <aside>
-    <section class="page" id="overview">
-      <header>
-        <button class="title" id="deck" title="Choose another deck"><span></span><svg viewBox="0 0 12 12"><path d="M3 4.5 L6 7.5 L9 4.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-        <a class="btn" id="edit" title="Edit this deck in the slide editor">Edit</a>
-        <button class="btn" id="present" title="Present this deck on its own, full window (opens a new tab)" disabled>▶</button>
-        <button class="btn" id="more" title="More for this deck" aria-label="More for this deck" aria-haspopup="menu" aria-expanded="false" disabled>⋯</button>
-        <button class="btn close" title="Hide the sidebar (\)">›</button>
-      </header>
-      <div id="tree"></div>
-      <div id="backup" hidden><span></span><button class="btn">Export</button></div>
-      <footer><span class="stats" id="stats"></span><span class="seg" id="views"></span></footer>
-    </section>
-    <section class="page" id="picker">
-      <header>
-        <button class="title" id="back" title="Back to the deck"><svg viewBox="0 0 14 14"><path d="M9 2.5 L4.5 7 L9 11.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Decks</span></button>
-        <span class="static-title" id="decks-title" hidden>Decks</span>
-        <button class="btn" id="new" hidden>New</button>
-        <button class="btn" id="import" title="Import a .zip or .excalidraw deck" hidden>Import</button>
-        <button class="btn close" title="Hide the sidebar (\)">›</button>
-      </header>
-      <input id="find" type="search" placeholder="Find a deck  ( / )" autocomplete="off" spellcheck="false">
-      <div id="warn"></div>
-      <nav id="list"></nav>
-      <footer id="foot"></footer>
-    </section>
-  </aside>
-  <button class="btn" id="open" title="Show the sidebar (\)">‹</button>
+  <header>
+    <h1>Decks</h1>
+    <input id="find" type="search" aria-label="Find a deck" placeholder="Find a deck  ( / )" autocomplete="off" spellcheck="false">
+    <button class="btn" id="import" title="Import a .zip or .excalidraw deck" hidden>Import</button>
+    <button class="btn primary" id="new" hidden>New deck</button>
+  </header>
+  <div id="warn" role="alert" hidden></div>
+  <main><div id="empty" hidden></div><div id="list"></div></main>
+  <footer id="foot"></footer>
   <dialog id="ask" aria-labelledby="ask-title">
     <form method="dialog"><h2 id="ask-title"></h2><p></p><input type="text" maxlength="120" aria-labelledby="ask-title"><select aria-label="Folder"></select>
       <div class="acts yes-first"><button class="btn primary" value="yes"></button><button class="btn" value="no" formnovalidate>Cancel</button></div></form>

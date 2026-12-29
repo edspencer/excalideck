@@ -51,7 +51,7 @@ export function answersTo(header, { names = [], network = false } = {}) {
  * @param {string} [o.deckFile] the deck to serve at /deck.excalidraw
  * @param {string} [o.outDir]  a folder to expose at /out/ (the render contact sheet)
  * @param {object} [o.library] library mode instead of one deck: { configFile } or { config } (a fixed one, for
- *   folders named on the command line). / is the picker, /api/decks the list, /deck/<id> each deck, and /editor/ the
+ *   folders named on the command line). / is the library page, /api/decks the list, /deck/<id> each deck, and /editor/ the
  *   slide editor (its routes are in edit.mjs).
  * @param {string} [o.editing] in library mode, the id of the deck / opens in the editor (`excalideck edit`)
  * @param {{ names?: string[], network?: boolean }} [o.allow] in library mode, the names it answers to besides this
