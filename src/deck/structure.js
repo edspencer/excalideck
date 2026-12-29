@@ -5,7 +5,7 @@
 // a row and everything nested under it: the lines after it that are deeper. Moving or indenting a row takes its block.
 // A section is a `zoom <section>` line at the top level, with the slides under it, and a card on the agenda's board.
 import { cloneDeck } from "./edit.js";
-import { isSectionStart } from "./agenda.js";
+import { isSectionStart, sectionEnd } from "./agenda.js";
 import { parseRef } from "./compile.js";
 
 const refOf = (slug, step) => (step > 1 ? `${slug}:${step}` : slug);
@@ -17,11 +17,11 @@ function uniq(base, taken) { let id = base, n = 2; while (taken(id)) id = `${bas
 const slugTaken = (d) => (s) => d.pictures.has(s) || d.board?.slug === s;
 
 /** The end (exclusive) of the block that starts at `start` and whose row ends at `rowEnd`: what's nested under it.
- * A section's block is its slides: up to the next section, or a return to the agenda at the top level. */
+ * A section's block is its slides (sectionEnd). */
 export function blockEnd(order, start, rowEnd = start + 1) {
   const top = order[start], depth = top.depth;
   let j = rowEnd;
-  if (isSection(top)) { while (j < order.length && !isSection(order[j]) && !(order[j].agenda && order[j].depth === 0)) j++; return j; }
+  if (isSection(top)) return Math.max(rowEnd, sectionEnd(order, start));
   while (j < order.length && order[j].depth > depth && !(isSection(order[j]))) j++;
   return j;
 }

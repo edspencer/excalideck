@@ -1,6 +1,7 @@
 // Lint an excalideck file: layout problems on each slide, and what each transition will do.
 // Pure Node — no browser needed. Used by `excalideck check`.
 import { loadScene, match, zoomAnchor, describe, textWidth, outline } from "./scene.js";
+import { formatSince } from "./check-diff.js";
 
 const isShape = (it) => ["rectangle", "ellipse", "diamond"].includes(it.type);
 const rect = (it) => ({ x: it.x, y: it.y, w: it.w, h: it.h });
@@ -20,16 +21,23 @@ function segHitsRect(p, q, r) { // does segment pq pass through rect r (shrunk s
 }
 
 /**
+ * `about`, for a deck folder, says where each slide comes from (cli/deck-source.mjs): { key, file, step }, or
+ * { key, made: true } for an agenda slide excalideck draws itself. Nobody can fix one of those, so it isn't linted.
  * @returns {{ slides: object[], transitions: object[], errors: number, warnings: number }}
  */
-export function check(data) {
-  const scene = loadScene(data);
+export function check(data, { about = null } = {}) {
+  const scene = loadScene(data), seen = new Map();
+  /** A slide's name for comparing two reports: the file and step it's from, or its title, and which of those it is. */
+  const keyOf = (s, i) => { const k = about?.[i].key ?? s.title, n = (seen.get(k) ?? 0) + 1; seen.set(k, n); return n > 1 ? `${k} #${n}` : k; };
   const report = { slides: [], transitions: [], errors: 0, warnings: 0 };
   const push = (list, level, msg) => { list.push({ level, msg }); if (level === "error") report.errors++; if (level === "warn") report.warnings++; };
 
   const { split } = outline(scene.slides);
   scene.slides.forEach((s, si) => {
-    const issues = [];
+    const issues = [], from = about?.[si];
+    const head = { index: si + 1, key: keyOf(s, si), name: s.name, title: s.title, ...(from?.file ? { file: from.file, step: from.step } : {}),
+      mode: s.mode || "morph", appear: s.appear || "fade", speed: s.speed, items: s.items.length };
+    if (from?.made) { report.slides.push({ ...head, agenda: true, boxes: 0, issues }); return; }
     const shapes = s.items.filter(isShape);
     // a "region" is a shape that contains other shapes; arrows may cross region borders freely
     const regions = new Set(shapes.filter((a) => shapes.some((b) => b !== a && contains(rect(a), rect(b)))));
@@ -88,14 +96,15 @@ export function check(data) {
     }
     // duplicate labels are fine (clones), but worth knowing
     const counts = new Map(); for (const it of shapes) if (it.label) counts.set(it.key, (counts.get(it.key) || 0) + 1);
-    report.slides.push({ index: si + 1, name: s.name, title: s.title, mode: s.mode || "morph", appear: s.appear || "fade", speed: s.speed,
-      items: s.items.length, boxes: leaves.length, issues });
+    report.slides.push({ ...head, boxes: leaves.length, issues });
   });
 
   for (let i = 1; i < scene.slides.length; i++) {
     const A = scene.slides[i - 1], B = scene.slides[i];
     const mode = B.mode || "morph";
-    const t = { from: i, to: i + 1, title: B.title, mode, appear: B.appear || "fade", speed: B.speed, morph: [], enter: [], exit: [], clone: [], reattach: [], notes: [] };
+    const t = { from: i, to: i + 1, title: B.title, mode, appear: B.appear || "fade", speed: B.speed, morph: [], enter: [], exit: [], clone: [], reattach: [], notes: [], warnings: 0 };
+    const agenda = !!(about?.[i - 1].made || about?.[i].made);
+    if (agenda) t.agenda = true;
     if (mode === "camera") {
       const d = Math.hypot(B.x - A.x, B.y - A.y);
       t.notes.push(`camera flies ${Math.round(d)}px across the canvas${d < A.w * 1.2 ? " — frames are close together, so the flight will be short; place this frame further away (at: [x, y]) for drama" : ""}`);
@@ -123,9 +132,9 @@ export function check(data) {
       if (mode === "zoom") {
         const anc = zoomAnchor(pairs);
         if (anc) t.notes.push(`zoom anchors on ${describe(anc.a)} → ${describe(anc.b)} (${(anc.b.w * anc.b.h) > (anc.a.w * anc.a.h) ? "diving in" : "pulling out"})`);
-        else { t.notes.push("zoom found no shape that changes size a lot, so it will behave like morph — give a box and a region the same label to drill down"); report.warnings++; }
+        else { t.notes.push("zoom found no shape that changes size a lot, so it will behave like morph — give a box and a region the same label to drill down"); if (!about?.[i].made) { t.warnings++; report.warnings++; } }
       }
-      if (mode !== "fade" && kept === 0 && A.items.length && B.items.length) { t.notes.push("nothing carries over between these slides; consider `fade` or `camera`, or reuse labels so shapes can morph"); }
+      if (!agenda && mode !== "fade" && kept === 0 && A.items.length && B.items.length) { t.notes.push("nothing carries over between these slides; consider `fade` or `camera`, or reuse labels so shapes can morph"); }
       const regionGrow = pairs.find((p) => p.a && p.b && p.b.w * p.b.h > 3 * p.a.w * p.a.h && isShape(p.a));
       if (regionGrow && mode === "morph" && !cam) t.notes.push(`${describe(regionGrow.a)} grows into a region — drill-down`);
     }
@@ -158,22 +167,33 @@ function changes(a, b, cam) {
   return out.join(", ");
 }
 
+const speed = (x) => (x && x !== 1 ? `, ×${x}` : "");
+/** The one note on a transition that counts as a warning, so it's marked like one. */
+export const isWarning = (note) => note.startsWith("zoom found no shape");
+const from = (s) => (s.file ? `  ${s.file}${s.step > 1 ? ` step ${s.step}` : ""}` : "");
+const slideLine = (s) => `${String(s.index).padStart(2)}. ${s.title}  [${s.index === 1 ? "first slide" : s.mode + (s.mode === "morph" || s.mode === "zoom" ? " + " + s.appear : "")}${speed(s.speed)}]${s.agenda ? "  made from the agenda in deck.exd" : `  ${s.boxes} boxes${from(s)}`}`;
+const transitionLine = (t) => `  ${t.from} → ${t.to}  ${t.mode}${t.mode === "morph" || t.mode === "zoom" ? " + " + t.appear : ""}${speed(t.speed)}: ${t.title}`;
+
 /** Plain-text rendering of a report, for terminals and for Claude to read. */
 export function formatReport(r, { verbose = false } = {}) {
+  if (r.since) return formatSince(r, { verbose, slideLine, transitionLine, isWarning });
   const L = [];
   const icon = { error: "✗", warn: "!", info: "·" };
-  const speed = (x) => (x && x !== 1 ? `, ×${x}` : "");
   for (const s of r.slides) {
     const shown = s.issues.filter((i) => verbose || i.level !== "info");
-    L.push(`${String(s.index).padStart(2)}. ${s.title}  [${s.index === 1 ? "first slide" : s.mode + (s.mode === "morph" || s.mode === "zoom" ? " + " + s.appear : "")}${speed(s.speed)}]  ${s.boxes} boxes${shown.length ? "" : "  ✓"}`);
+    L.push(`${slideLine(s)}${shown.length || s.agenda ? "" : "  ✓"}`);
     for (const i of shown) L.push(`      ${icon[i.level]} ${i.msg}`);
   }
-  L.push("", "Transitions");
+  if (r.transitions.length) L.push("", "Transitions");
   for (const t of r.transitions) {
-    L.push(`  ${t.from} → ${t.to}  ${t.mode}${t.mode === "morph" || t.mode === "zoom" ? " + " + t.appear : ""}${speed(t.speed)}: ${t.title}`);
+    L.push(transitionLine(t));
     const line = (label, xs) => { if (!xs.length) return; L.push(`      ${label} (${xs.length}): ${verbose || xs.length <= 6 ? xs.join("; ") : xs.slice(0, 6).join("; ") + `; … +${xs.length - 6}`}`); };
-    for (const n of t.notes) L.push(`      → ${n}`);
-    line("morphs", t.morph); line("re-attaches", t.reattach); line("clones", t.clone); line("enters", t.enter); line("exits", t.exit);
+    if (t.agenda && !verbose && !t.warnings) continue;
+    for (const n of t.notes) L.push(`      ${isWarning(n) ? "!" : "→"} ${n}`);
+    if (t.agenda && !verbose) continue;
+    line("morphs", t.morph); line("re-attaches", t.reattach);
+    if (t.clone.length && r.slides.some((s) => s.file)) L.push("      → clones share a label or key= with a shape on the slide before; one with its own key= doesn't");
+    line("clones", t.clone); line("enters", t.enter); line("exits", t.exit);
   }
   L.push("", `${r.errors} error${r.errors === 1 ? "" : "s"}, ${r.warnings} warning${r.warnings === 1 ? "" : "s"}`);
   return L.join("\n");

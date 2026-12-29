@@ -118,7 +118,7 @@ npm install -g excalideck   # or: npx excalideck, or use the plugin, which puts 
 | `excalideck new talk` | starter script `talk.mjs` + `talk.excalidraw` |
 | `excalideck build talk.mjs` | run the script, then check the result |
 | `excalideck dev talk.mjs` | rebuild and check on save, and serve with live reload |
-| `excalideck check deck.excalidraw` | layout problems per slide + what each transition will do (`--json`, `--verbose`) |
+| `excalideck check deck.excalidraw` | layout problems per slide + what each transition will do (`--slide 9`, `--since <copy>`, `--json`, `--verbose`) |
 | `excalideck serve deck.excalidraw` | present it at `http://127.0.0.1:5190` (reloads on change; `-o` opens a browser) |
 | `excalideck library` | every deck in `~/.excalideck/config.json` on one page: click one to edit it, or present it; `excalideck add <folder>` fills it |
 | `excalideck render deck.excalidraw` | PNG per slide + `sheet.png` with all of them * |

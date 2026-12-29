@@ -13,7 +13,7 @@ editor/         the slide editor (React + Excalidraw), built by `npm run build:e
 src/store/      how those pages reach decks: index.js says what a store must do, server.js is this machine's decks through
                 the local server, browser.js decks kept in the browser (IndexedDB; not used by the CLI). A page never calls an /api/ path itself. test/store-checks.mjs runs on every store
 src/scene.js    shared by player and CLI: load .excalidraw → slides, element keys, match() between slides
-src/check.js    layout lint + transition report (pure Node)
+src/check.js    layout lint + transition report (pure Node). check-diff.js cuts a report down for --slide and --since
 src/metrics.js  measured glyph widths for the bundled fonts, so Node can size text without a canvas
 src/contract/   files copied from cli-contract (see below) — don't edit them except to re-copy
 lib/            the builder library (Deck / Frame)
