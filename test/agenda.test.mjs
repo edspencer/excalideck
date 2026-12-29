@@ -94,6 +94,11 @@ test("Camera board: the card the camera is on lights up, and Next is on a pill t
   }));
   const back = S.find((s) => s.phase === "back"), pill = (c) => find(back, new RegExp(`^ag-cam-s${c}-next-pill$`));
   assert.equal(pill(3).opacity, 100); assert.equal(pill(1).opacity, 0);
+  // white words over a picture, however pale: a card in colour has the darker strip, and a backing for its number
+  const next = (part) => find(back, new RegExp(`^ag-cam-s3-${part}$`));
+  assert.equal(next("band").backgroundColor, "#00000080"); assert.equal(next("numback").opacity, 100);
+  const early = (part) => find(back, new RegExp(`^ag-cam-s1-${part}$`)).customData.excalideck.alt;
+  assert.equal(early("numback").todo.opacity, 0, "a grey card has none");
   for (const part of ["next-pill", "next-"]) { const e = back.raw.find((x) => x.id.startsWith(`ag-cam-s1-${part}`)); assert.equal(e.customData.excalideck.alt.next.opacity, 100); }
 });
 

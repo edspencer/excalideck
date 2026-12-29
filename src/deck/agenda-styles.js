@@ -168,10 +168,10 @@ const camera = {
       const r = L[i], m = s.marks[i], on = s.phase === "walk" && i === s.k, lit = on || m !== "todo", K = `cam ${c.id}`, sc = r.h / 246;
       const f = fit(c.title, r.w * 0.86, 2, r.h * 0.19), bh = Math.max(r.h * 0.45, f.h + r.h * 0.12), by = r.y + (r.h - bh) / 2;
       els.push(...picture(`${K} pic`, c, r.x, r.y, r.w, r.h, { sat: lit ? 1 : 0, order: i + 1, empty: P.empty, card: c.id }),
-        rect(`${K} band`, r.x, by, r.w, bh, { backgroundColor: on ? "#00000080" : lit ? "#00000040" : "#00000066", order: i + 1, card: c.id }),
+        rect(`${K} band`, r.x, by, r.w, bh, { backgroundColor: lit ? "#00000080" : "#00000066", order: i + 1, card: c.id }),
         rect(`${K} card`, r.x, r.y, r.w, r.h, { backgroundColor: m === "done" ? "#0000001a" : lit ? "#00000000" : "#00000033", hit: c.id, card: c.id,
           strokeColor: m === "here" ? P.here : on || m === "next" ? P.ink : m === "done" ? `${P.ink}d9` : `${P.ink}8c`, strokeWidth: m === "here" ? 9 : on || m === "next" ? 6 : 2, order: i + 1 }),
-        ...(on ? [rect(`${K} numback`, r.x + 6 * sc, r.y + 6 * sc, (22 + measure(String(i + 1), 36, LIL)) * sc, 48 * sc, { backgroundColor: "#00000080", roundness: { type: 3 }, order: i + 1, card: c.id })] : []),
+        ...(lit ? [rect(`${K} numback`, r.x + 6 * sc, r.y + 6 * sc, (22 + measure(String(i + 1), 36, LIL)) * sc, 48 * sc, { backgroundColor: "#00000080", roundness: { type: 3 }, order: i + 1, card: c.id })] : []),
         text(`${K} title`, f.text, r.x + (r.w - f.w) / 2, r.y + (r.h - f.h) / 2, f.w, { fs: f.fs, color: CB.ink, order: i + 1, card: c.id }),
         text(`${K} num`, String(i + 1), r.x + 14 * sc, r.y + 6 * sc, 40 * sc, { fs: 36 * sc, color: lit ? "#ffffff" : "#ffffffbf", order: i + 1, card: c.id }));
       if (m === "done") els.push(tick(`${K} tick`, r.x + r.w - 52 * sc, r.y + 14 * sc, 36 * sc, "#ffffff", { card: c.id }));
