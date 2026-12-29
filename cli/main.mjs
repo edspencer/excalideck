@@ -23,7 +23,7 @@ import { addEntry, configFile, idOf, listLibrary, readConfig, removeEntry, write
 import { DEFAULT_PORT, EXAMPLE_DECK, home, NAME, ROOT, VERSION } from "./paths.mjs";
 
 /** The command names, which win over a deck file of the same name (SPEC §1): that file is given as ./check. */
-const COMMANDS = ["serve", "edit", "library", "add", "remove", "decks", "new", "build", "dev", "check", "render", "record", "convert", "export", "busy", "doctor", "help"];
+const COMMANDS = ["serve", "edit", "library", "add", "remove", "decks", "new", "build", "dev", "check", "render", "record", "convert", "export", "guide", "busy", "doctor", "help"];
 
 const USAGE = `Usage: excalideck [serve] [deck.excalidraw] [--port <n>] [-o] [-q]
        excalideck edit <deck folder|deck.excalidraw> [--port <n>] [-o] [-q]
@@ -34,6 +34,7 @@ const USAGE = `Usage: excalideck [serve] [deck.excalidraw] [--port <n>] [-o] [-q
        excalideck render <deck.excalidraw> [--out <dir>] [--frame <n>] [--scale <n>]
        excalideck record <deck.excalidraw> [--out <file.webm>] [--width <n>] [--hold <ms>]
        excalideck convert <deck.excalidraw> [--out <folder>] [--precision <n>] · export <folder> [--out <file>]
+       excalideck guide [good-decks]
        excalideck busy [--json]
        excalideck doctor [--json] [--offline]
        excalideck --help | --version
@@ -60,6 +61,7 @@ Usage: excalideck [serve] [deck.excalidraw] [options]
   check <deck>      layout problems slide by slide, and what each transition will morph. --json, --verbose.
   render <deck>     a PNG per slide, plus sheet.png with all of them. Needs Playwright.
   record <deck>     a .webm of the deck playing through. Needs Playwright.
+  guide             how to edit a deck folder's files, by hand or with an agent. \`guide good-decks\`: what makes a good one.
   busy [--json]     is the one running here busy? Exits 0 (no), 75 (yes) or 3 (nothing is running).
   doctor            check excalideck can run here, with a fix for each problem. --json, --offline.
 
@@ -148,6 +150,14 @@ const CONVERT_USAGE = `Usage: excalideck convert <deck.excalidraw> [--out <folde
 `;
 const EXPORT_USAGE = `Usage: excalideck export <folder> [--out <file.excalidraw>]
 `;
+const GUIDE_USAGE = `Usage: excalideck guide [good-decks]
+`;
+const GUIDE_HELP = `excalideck guide: how to edit a deck folder's text files, for an agent or a person.
+
+${GUIDE_USAGE}
+It prints the guide: the files, a slide's lines, what moves between slides, timing, the running order, and how to check
+your work. \`guide good-decks\` prints a short, optional page on what makes a good deck.
+`;
 const CONVERT_HELP = `excalideck convert: turn an .excalidraw deck into a deck folder (text files, one per slide).
 
 ${CONVERT_USAGE}
@@ -198,6 +208,7 @@ const FLAGS = {
   record: { out: "string", width: "number", hold: "number" },
   convert: { out: "string", precision: "number" },
   export: { out: "string" },
+  guide: {},
   busy: { json: "bool" },
   doctor: { json: "bool", offline: "bool" },
   new: {},
@@ -546,7 +557,18 @@ function cmdDoctor(args) {
 // ── dispatch ──────────────────────────────────────────────────────────────────
 
 const USAGES = { serve: SERVE_USAGE, edit: EDIT_USAGE, library: LIBRARY_USAGE, add: ADD_USAGE, remove: REMOVE_USAGE, decks: DECKS_USAGE, new: NEW_USAGE, build: BUILD_USAGE, dev: DEV_USAGE, check: CHECK_USAGE,
-  render: RENDER_USAGE, record: RECORD_USAGE, convert: CONVERT_USAGE, export: EXPORT_USAGE, busy: BUSY_USAGE, doctor: DOCTOR_USAGE };
+  render: RENDER_USAGE, record: RECORD_USAGE, convert: CONVERT_USAGE, export: EXPORT_USAGE, guide: GUIDE_USAGE, busy: BUSY_USAGE, doctor: DOCTOR_USAGE };
+
+/** The guides are the skill's own pages, so there's one text (the docs site's pages are made from them too). */
+const GUIDES = { "deck-folders": "deck-folders.md", "good-decks": "good-decks.md" };
+function cmdGuide(args) {
+  const parsed = parseFlags(args, "guide");
+  if (parsed === "help") { out.say(GUIDE_HELP.trimEnd()); return EXIT.OK; }
+  const which = only(parsed.positionals, "page", "guide") ?? "deck-folders";
+  if (!Object.hasOwn(GUIDES, which)) throw new UsageError(`there's no guide "${which}"; there's \`excalideck guide\` and \`excalideck guide good-decks\``);
+  out.say(readFileSync(join(ROOT, "skills", "excalideck", GUIDES[which]), "utf8").trimEnd());
+  return EXIT.OK;
+}
 
 async function main(argv) {
   const first = argv[0];
@@ -569,6 +591,7 @@ async function main(argv) {
     case "record": return cmdRecord(args);
     case "convert": return cmdConvert(args);
     case "export": return cmdExport(args);
+    case "guide": return cmdGuide(args);
     case "busy": return cmdBusy(args);
     case "doctor": return cmdDoctor(args);
     default: return cmdServe(args);

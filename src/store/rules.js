@@ -5,9 +5,12 @@ const TEXT = /^(deck|styles|seeds)\.exd$|^slides\/[^/\\]+\.exd$/;
 /** Is `path` one of a deck's text files (and nothing else: no `..`, no other folder)? */
 export const isDeckText = (path) => TEXT.test(path) && !path.split("/").some((p) => p.startsWith("."));
 
+/** The first line of a new or converted deck.exd: how someone with only the folder, an agent above all, finds the guide. */
+export const GUIDE_LINE = "# Editing these files, by hand or with an agent? Run `excalideck guide` first (or `npx excalideck guide`).";
+
 /** What a new deck has in it: one empty slide. */
 export const STARTER = {
-  "deck.exd": "excalideck 1\nsize 1600x900\nbackground #ffffff\n\nfirst-slide\n",
+  "deck.exd": GUIDE_LINE + "\nexcalideck 1\nsize 1600x900\nbackground #ffffff\n\nfirst-slide\n",
   "slides/first-slide.exd": 'slide "First slide"\n',
 };
 

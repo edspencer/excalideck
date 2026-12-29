@@ -1,58 +1,108 @@
 ---
 title: Editing a deck by hand
-description: A short guide for an agent (or a person) changing a deck folder's text files directly, alongside the slide editor or without it.
+description: "How to change a deck folder's text files directly, for an agent or a person: the lines, what moves between slides, timing, and checking your work."
 ---
 
-A deck folder is plain text, so an agent can edit it with ordinary file tools while someone has it open in the
-[slide editor](/editor/). The editor picks the change up as soon as the file is written. This page is the short
-version of [the deck format](/deck-format/), with the rules that keep a hand edit safe.
+<!-- Made from skills/excalideck/deck-folders.md by website/scripts/guide-pages.mjs: change it there. -->
 
-## Where things are
+This is what `excalideck guide` prints. [The deck format](/deck-format/) has every detail.
 
-| To change | Edit |
-| --- | --- |
-| a slide's shapes, words, places | `slides/<slide>.exd` |
-| the order of slides, sections, the agenda's style and cards | `deck.exd` |
-| a look used on many shapes, or every copy of a component | `styles.exd` |
-| a picture | add the file to `images/`, then name it (`image pic 100,100 400x300 file=photo.png`, or `picture=photo.png` on a section line) |
+A deck folder is a folder with a `deck.exd` in it. It is plain text, made to be edited directly. Someone may have it
+open in the slide editor or the player: both update when you save a file. Don't convert or export it to change it. If
+`excalideck` isn't installed, `npx excalideck` runs it.
 
-Leave `seeds.exd` alone. It only keeps a converted deck's hand-drawn wobble.
+    deck.exd            the running order, the sections and the agenda
+    slides/<name>.exd   one slide, and the steps that build on it
+    styles.exd          named looks and components (optional)
+    images/             pictures (optional)
+    seeds.exd           converted decks only. Leave it alone: it holds each shape's hand-drawn wobble and its
+                        stacking order, and transitions change without it
 
-## Rules
+## Find the slide
 
-1. **Never change or reuse an id.** The id (the second word on a line) is how slides morph into each other and how
-   the editor finds a shape again. Add new shapes with new ids made of letters, digits and `-`.
-2. **Write only what differs.** A line names its kind, id, label, place and size, then only the settings that
-   aren't the default: `rect api "API" 600,400 160x80 fill="#ffc9c9"`.
-3. **A step says only what changes.** Under `step`, use `+ <line>` to add, `~ <id> <fields>` to change and `- <id>`
-   to remove. Don't copy the picture into the step.
-4. **A copy of a component is one line.** `use card c2 600,600` places it. Change one of its parts on the `use`
-   line (`body.text="Other"`) or in a step (`~ c2.body fill=#ffc9c9`). Move a whole copy in a step with
-   `~ c2 700,600`. To change every copy, edit the component in `styles.exd`.
-5. **Keep the comments.** Lines starting with `#` are kept above the line they're on, by you and by the editor.
-6. **Small writes.** Change only the lines you mean to change, and write each file in one go. The editor merges a
-   change to the files with an unsaved change of its own when they touch different lines or fields. When both
-   change the same field, the editor asks the person which one to keep.
+People say "slide 26". `excalideck check` numbers the slides as the audience sees them, including the agenda slides
+made from `deck.exd`, which have no file. Titles can repeat, so find the file from the running order in `deck.exd`:
+`flow` is `slides/flow.exd`, and `flow:2` is that file's first `step`.
 
-## Check your work
+## A slide
 
-```sh
-excalideck check talk.deck       # a broken line, an unknown id or a box off the slide shows up here
-excalideck talk.deck             # present it
-```
+    slide "Flow" [fade]
+    text title "Flow" 64,44 fs=48
+    rect web "Web" .service 200,400 160x80
+    rect api "API" 600,400 160x80 fill="#ffc9c9"
+    arrow a1 368,440 pts=224,0 from=web to=api
 
-`check` reads the deck the way the player does: if a line can't be understood, it says which file and which line.
-The editor shows the same error in a banner and keeps the last good picture on screen until the file is fixed.
+    step "Flow, with a database"
+    ~ api 700,400
+    ~ a1 pts=324,0
+    + rect db "DB" 1000,400 160x80
+    + arrow a2 868,440 pts=124,0 from=api to=db
 
-## A worked example
+A line is `kind id "label" .style x,y WxH key=value flags`. Kinds: `rect` `oval` `diamond` `text` `arrow` `line`
+`image` `draw` `use` (a component). Slides are 1600x900. `x,y` is the top left corner.
 
-Add a database to the second step of `slides/flow.exd`, below the API, and move the API to make room:
+- A `step` is the slide before it plus changes: `+` adds a line, `~ id` changes only the fields it names, `- id`
+  removes.
+- Shapes always need a `WxH`. Text doesn't: leave it out and it's measured. If you reword a `text` line that has a
+  `WxH`, delete the `WxH`. (With `align=center`, `x` is still the left edge, so move `x` to keep it centred.)
+- An arrow's `x,y` is its start and `pts` is each later point **relative to that start**. `from=` and `to=` say which
+  shapes it joins, but don't place it: when you move a shape, work out its arrows again. Leave about 8px at each end.
+- `[tags]` on `slide` or `step` say how the deck arrives there: `morph` (default) `zoom` `fade` `cut`, `pop` `draw`
+  `rise`, `slow` `fast` `speed=0.8`.
+- Ids never change, even when the label does. An id that describes an old label is fine. New shapes need new ids.
+- `^api` on a `+` line puts the new shape just above `api` in the drawing order.
+- `slide "Recap" from=flow:2` starts a slide as a copy of another slide's step; the lines under it are changes to that.
+- Lines starting with `#` are comments. Keep them.
+- Common keys: `fill` `stroke` `sw` `fs` `op` (0-100) `color` `dashed` `dotted` `sharp`. Copy the look of nearby shapes.
 
-```diff
- step "Flow, with a database"
-+ + rect db "DB" 1000,400 160x80 ^api
-+ ~ api 700,400
-```
+A `.service` on a line is a style from `styles.exd`. Change it there to change every shape that uses it. `use card c2
+600,600` is a copy of the component `card`, also in `styles.exd`. Its parts are `c2.<part>`: reword one on the `use`
+line (`body.text="Other"`), or in a step with `~ c2.body "Other"`. To move a copy in a step: `~ c2 700,600`. A picture
+is a file in `images/`, placed with `image pic 100,100 400x300 file=photo.png`.
 
-`^api` puts the new box just above `api` in the drawing order. Run `excalideck check`, and the slide in the editor
-updates as soon as the file is saved.
+## What moves, and what fades
+
+From one slide to the next, shapes pair up by **label**, not by id. The same label moves. A new label fades in and the
+old one fades out. So:
+
+- **Rewording a box:** change it in every slide file that has it, or it stops moving between them. Search `slides/` for
+  the old label. Later steps of the same file follow by themselves.
+- Several shapes with one label (or one `key=`) fly out of the one on the slide before. To stop it, give each its own
+  `key=`.
+- To let a label change and still move, give the shape the same `key=` on both slides.
+
+## Timing
+
+Things arrive on a slide by themselves, left to right, starting before the shapes that move have stopped.
+
+- **"After everything has moved":** `delay=500` on each new shape. That's exactly when the moves end, at any speed. In a
+  `[zoom]`, use `delay=0`. Add to it to spread shapes out: `500`, `800`, `1100`.
+- An arrow waits for the new shapes it joins, but not for shapes that are only moving. An arrow joining two shapes that
+  were already there needs its own `delay=500`.
+- `delay` does nothing on a shape that was already on the slide before.
+- For a list that builds up from nothing, put one line under the `slide` or `step`:
+  `timing within=0.5 between=1 title | first second | a1`. It can't start late, so it's no use for "after the moves".
+
+## The running order
+
+`deck.exd` lists the slides in order. The slides under `section <id>`, indented two spaces, belong to it. To move a
+section, move that whole block; the agenda's cards follow. (Move its `section <id> "Title"` line under `agenda` too,
+to keep the file readable.) A new slide is a new file in `slides/` plus a line in `deck.exd`; a new section needs a
+line under `agenda` and a block. List each step you want shown (`flow`, `flow:2`): a step that isn't listed isn't
+shown.
+
+## Check it
+
+    excalideck check talk.deck > /tmp/before.txt     # before you start
+    excalideck check talk.deck > /tmp/after.txt      # after, then diff the two
+    excalideck render talk.deck --frame 9 --out /tmp/shots     # then look at the picture
+
+Pictures are named with two digits (`09.png`). A deck may have old warnings, so what matters is what's new. Warnings
+on agenda slides aren't yours to fix. Under Transitions, anything that both `exits` and `enters` was probably meant to
+move: its label differs between slides. `render` shows finished slides, not the movement.
+
+Before a big change, copy the folder or commit it: edits made outside the editor have no undo. Change only the lines
+you mean to, and read a file again just before you write it, because someone may be editing the deck too.
+
+Making slides rather than changing them? `excalideck guide good-decks` is a short, optional page on what makes a good
+one.

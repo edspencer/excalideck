@@ -44,6 +44,9 @@ stay out of the text, so the text stays small enough to read.
 A line starting with `#` is a comment. Comments and blank lines are kept when a tool edits a file: they stay above
 the line they were above, and if that line is deleted, above the next one.
 
+The first line of a new or converted `deck.exd` is a comment that points to `excalideck guide`, for an agent that has only
+the folder. Delete it if you don't want it: it isn't put back.
+
 ## A slide
 
 ```

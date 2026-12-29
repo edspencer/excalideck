@@ -35,6 +35,13 @@ Claude then:
 You can carry on from there in plain words: "split slide 4 in two", "make the database violet", "add a slide that
 highlights the refund path".
 
+## Changing a deck you have
+
+A [deck folder](/deck-format/) is a small text file per slide, so any agent that can edit files can change one: "on slide
+9, make the bottom boxes appear after the others have moved". It doesn't need the plugin. The first line of a new or
+converted deck tells it to run `excalideck guide`, which prints [how the files work](/hand-editing/). For an older deck,
+tell it to run that yourself, or add the line. Keep the deck open while it works, and each change shows up as it's saved.
+
 ## Presenting a drawing you made
 
 The skill works on hand-drawn files too. Point Claude at your `.excalidraw` file and it runs the checker on it,
