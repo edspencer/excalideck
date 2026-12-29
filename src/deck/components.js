@@ -5,8 +5,9 @@
 // A change here must not change how anything looks: every operation that reshapes lines (make, detach, apply
 // repeats) compiles the slides it touched before and after and throws if a single shape would differ. Ids do change
 // (a part of a copy is `<copy>.<part>`), so the seeds that give each shape its wobble move with them.
-import { compileDeck, expandUse, parseRef, pictureAt, slideElements, componentSize } from "./compile.js";
+import { applyFields, scalePts, compileDeck, expandUse, parseRef, pictureAt, slideElements, componentSize } from "./compile.js";
 import { cloneDeck, componentOfRef } from "./edit.js";
+import { overrideFields } from "./deck.js";
 import { hashSeed, resolve, textSize, same, r2 } from "./format.js";
 
 const clone = (x) => structuredClone(x);
@@ -44,7 +45,7 @@ export function slidesShowing(deck, name) {
   return refs;
 }
 // the component an expanded part belongs to, and the ones around it
-function partComps(deck, e) {
+export function partComps(deck, e) {
   const out = [e.part.comp]; let c = deck.components.get(e.part.comp); const path = e.part.path.split(".");
   for (const step of path.slice(0, -1)) { const it = c?.items.find((x) => x.id === step && x.kind === "use"); if (!it) break; out.push(it.comp); c = deck.components.get(it.comp); }
   return out;
@@ -111,7 +112,7 @@ function look(deck, s) {
     for (const [k, v] of Object.entries(e)) if (!LOOK_SKIP.has(k)) o[k] = k === "startBinding" || k === "endBinding" ? (v ? { ...v, elementId: null } : v) : v;
     if (o.customData?.excalideck) { const x = { ...o.customData.excalideck }; delete x.use; if (s.generated) delete x.key; /* an agenda slide's keys are made from ids; a slide's own are what it says */ const cd = { ...o.customData, excalideck: x }; if (!Object.keys(x).length) delete cd.excalideck; if (Object.keys(cd).length) o.customData = cd; else delete o.customData; }
     if (e._z != null) o._z = e._z;
-    return JSON.stringify(o, (k, v) => (typeof v === "number" ? Math.round(v * 100) / 100 : v));
+    return JSON.stringify(o, (k, v) => (typeof v === "number" ? Math.round(v * 100 + 1e-6) / 100 : v));
   });
 }
 /** Throw if any slide of `after` looks different from `before` (ids aside). */
@@ -210,12 +211,14 @@ function useLine(pic, ops, id) {
 }
 /** Is copy `id` placed by slide `ref` itself (so it can be reset or detached there)? */
 export function placedHere(deck, ref, id) { try { const { pic, ops } = linesAt(deck, ref); useLine(pic, ops, id); return true; } catch { return false; } }
-/** Undo a copy's own changes: of one part (`part`), or all of them (null). */
+/** Undo a copy's own changes: of one part (`part`), its size (SIZE), or all of them (null). */
+export const SIZE = "@size";
 export function resetCopy(deck, ref, id, part = null) {
   const d = cloneDeck(deck), { pic, ops } = linesAt(d, ref), u = useLine(pic, ops, id);
-  if (part == null) { u.over = {}; u.hide = []; }
+  if (part == null) { u.over = {}; u.hide = []; delete u.w; delete u.h; }
+  else if (part === SIZE) { delete u.w; delete u.h; }
   else { for (const k of Object.keys(u.over)) if (k === part || k.startsWith(part + ".")) delete u.over[k]; u.hide = u.hide.filter((h) => h !== part); }
-  return { deck: d };
+  return { deck: followArrows(deck, d) };
 }
 /** What a copy changes: [{ part, keys: [key], hidden }], from its use line. */
 export function overridesOf(deck, ref, id) {
@@ -224,6 +227,92 @@ export function overridesOf(deck, ref, id) {
   const out = Object.entries(u.over).map(([part, toks]) => ({ part, keys: [...new Set(toks.map((t) => t.split("=")[0]))], hidden: false }));
   for (const h of u.hide) out.push({ part: h, keys: [], hidden: true });
   return out;
+}
+/** What a copy says for itself, one by one: Map("@size" → "348x134", "body.fill" → "fill=#fff"). Its place isn't one, nor its wobble. */
+export function ownOf(use) {
+  const m = new Map();
+  if (use.w != null) m.set(SIZE, `${use.w}x${use.h}`);
+  for (const [part, toks] of Object.entries(use.over)) for (const t of toks) { const k = t.split("=")[0]; if (k !== "seed") m.set(`${part}.${k}`, t); }
+  for (const h of use.hide) m.set(`${h}.hidden`, "hidden");
+  return m;
+}
+/** The copies placed on slide `ref` itself: Map(copy id → its use line). */
+export function copiesOn(deck, ref) {
+  const m = new Map(); if (!deck.pictures.has(parseRef(ref)[0])) return m;
+  const { pic, ops } = linesAt(deck, ref);
+  for (const l of ops ?? pic.items) { const u = useOf(l); if (u) m.set(u.id, u); }
+  return m;
+}
+/** How many other copies would change if the component took `keys` (of ownOf) from this one: the rest say those for themselves. */
+export function followers(deck, ref, id, keys) {
+  const { pic, ops } = linesAt(deck, ref), me = useLine(pic, ops, id), others = usesOf(deck, me.comp).filter((x) => x.use !== me);
+  return { follow: others.filter((x) => { const o = ownOf(x.use); return keys.some((k) => !o.has(k)); }).length, others: others.length };
+}
+/**
+ * When shapes change size or place because a component or a copy did, the arrows joined to them (from=, to=) keep
+ * meeting their edges: each joined end goes where it was along the shape, as far from its edge as before. `after` is
+ * changed and returned. An arrow that already differs from `before` is left alone: someone has just moved it.
+ * `resized`: only for shapes whose size changed.
+ */
+export function followArrows(before, after, { resized = false } = {}) {
+  before._memo = new Map(); after._memo = new Map();
+  const near = (a, b) => Math.abs((a ?? 0) - (b ?? 0)) < 0.01, edits = [];
+  const shape = (deck, e) => { const R = resolve(e, deck.styles), rel = (t) => (t ? String(t).split(";").map((p) => p.split(",").map(Number)) : []); return { p0: R.p0 ?? "0,0", pts: [...rel(R.p0 || "0,0"), ...rel(R.pts)].map(([x, y]) => [e.x + x, e.y + y]) }; };
+  // where a coordinate goes when its span [a, a+n] becomes [b, b+m]: the same share of the way along, or as far outside
+  const to = (v, a, n, b, m) => (v < a ? b - (a - v) : v > a + n ? b + m + (v - a - n) : n ? b + ((v - a) / n) * m : b);
+  for (const [slug, pic] of after.pictures) for (let k = 1; k <= pic.steps.length + 1; k++) {
+    if (!before.pictures.has(slug) || k > before.pictures.get(slug).steps.length + 1) continue;
+    const was = new Map(pictureAt(before, slug, k).elements.map((e) => [e.id, e])), now = new Map(pictureAt(after, slug, k).elements.map((e) => [e.id, e]));
+    for (const line of k > 1 ? pic.steps[k - 2].ops : pic.items) {
+      const it = line.op === "add" ? line.item : line.op ? null : line, id = it?.id ?? line.id, a = was.get(id), b = now.get(id);
+      if (!a || !b || (b.kind !== "arrow" && b.kind !== "line") || line.op === "remove" || line.op === "change" && line.f.x === undefined && line.f.p?.pts === undefined) continue;
+      const A = shape(before, a), B = shape(after, b), pts = A.pts.map((p) => [...p]);
+      if (pts.length < 2 || A.pts.length !== B.pts.length || A.pts.some((p, j) => !near(p[0], B.pts[j][0]) || !near(p[1], B.pts[j][1]))) continue;
+      let moved = false;
+      for (const [end, i, next] of [["from", 0, 1], ["to", pts.length - 1, pts.length - 2]]) {
+        const id2 = String(b.p[end] ?? "").split("@")[0], s = was.get(id2), t = now.get(id2);
+        if (!s || !t || s.w == null || t.w == null || (near(s.w, t.w) && near(s.h, t.h) && (resized || near(s.x, t.x) && near(s.y, t.y)))) continue;
+        const [x, y] = A.pts[i], p = [to(x, s.x, s.w, t.x, t.w), to(y, s.y, s.h, t.y, t.h)];
+        if (near(p[0], x) && near(p[1], y)) continue;
+        if (pts.length > 2) for (const c of [0, 1]) if (near(A.pts[next][c], A.pts[i][c]) && !near(A.pts[next][1 - c], A.pts[i][1 - c])) pts[next][c] = p[c]; // a square corner stays square
+        pts[i] = p; moved = true;
+      }
+      if (moved) edits.push([line, it, a, A.p0 !== "0,0", pts]);
+    }
+  }
+  for (const [line, it, a, offset, pts] of edits) {
+    const o = it ?? line.f, [x, y] = offset ? [a.x, a.y] : pts[0], rel = ([px, py]) => `${r2(px - x)},${r2(py - y)}`;
+    o.x = r2(x); o.y = r2(y); o.p = { ...o.p, pts: pts.slice(1).map(rel).join(";") }; if (offset) o.p.p0 = rel(pts[0]);
+    delete o.w; delete o.h;
+  }
+  before._memo = new Map(); after._memo = new Map();
+  compileDeck(after);
+  return after;
+}
+/**
+ * Give the component what one copy says for itself (`keys` of ownOf): its size, a colour, its words. The copy then
+ * follows it again, and so does every other copy that doesn't say its own. Returns { deck, name }.
+ */
+export function applyToComponent(deck, ref, id, keys) {
+  const d = cloneDeck(deck), { pic, ops } = linesAt(d, ref), u = useLine(pic, ops, id), c = d.components.get(u.comp), want = new Set(keys);
+  if (want.has(SIZE) && u.w != null) {
+    const [cw, ch] = componentSize(d, u.comp), sx = u.w / cw, sy = u.h / ch;
+    for (const it of c.items) {
+      if (it.kind === "use") { const [iw, ih] = componentSize(d, it.comp); it.w = r2((it.w ?? iw) * sx); it.h = r2((it.h ?? ih) * sy); }
+      else { if (it.w != null) { it.w = r2(it.w * sx); it.h = r2(it.h * sy); } for (const k of ["pts", "p0"]) if (it.p?.[k] != null) it.p[k] = scalePts(it.p[k], sx, sy); }
+      it.x = r2(it.x * sx); it.y = r2(it.y * sy);
+    }
+    c.w = r2(u.w); c.h = r2(u.h); delete u.w; delete u.h;
+  }
+  for (const [part, toks] of Object.entries(u.over)) {
+    const mine = toks.filter((t) => want.has(`${part}.${t.split("=")[0]}`)); if (!mine.length) continue;
+    const it = c.items.find((x) => x.id === part && x.kind !== "use"), dot = part.indexOf("."), inner = dot > 0 && c.items.find((x) => x.id === part.slice(0, dot) && x.kind === "use");
+    if (it) applyFields(it, overrideFields(mine));
+    else if (inner) { const o = (inner.over[part.slice(dot + 1)] ??= []), ks = new Set(mine.map((t) => t.split("=")[0])); inner.over[part.slice(dot + 1)] = [...o.filter((t) => !ks.has(t.split("=")[0])), ...mine]; }
+    else continue;
+    const rest = toks.filter((t) => !mine.includes(t)); if (rest.length) u.over[part] = rest; else delete u.over[part];
+  }
+  return { deck: followArrows(deck, d), name: u.comp };
 }
 /**
  * Turn copy `id` on slide `ref` back into plain shapes, looking the same, ids `<part>` (or `<copy>-<part>` if that's
@@ -518,6 +607,16 @@ export function findRepeats(deck, { min = 3 } = {}) {
   const taken = new Set(deck.components.keys());
   for (const g of out) { const base = (g.kind !== "size" && g.label != null && componentName(g.label)) || (g.kind === "group" ? "card" : KIND_NAME[g.key.split("|")[1]]); g.name = uniqName(base, taken); }
   return out;
+}
+/** Turn down what repeats under `key` (a findRepeats key), so it isn't suggested again; or take that back for `keys`. */
+export function dismissRepeat(deck, key) {
+  if (deck.dismissed?.some((x) => x.key === key)) return { deck };
+  const d = cloneDeck(deck); (d.dismissed ??= []).push({ key });
+  return { deck: d };
+}
+export function restoreRepeats(deck, keys) {
+  const d = cloneDeck(deck), back = new Set(keys); d.dismissed = (d.dismissed ?? []).filter((x) => !back.has(x.key));
+  return { deck: d };
 }
 const uniqName = (base, taken) => { let n = base, k = 2; while (taken.has(n)) n = `${base}-${k++}`; return n; };
 const majority = (vals) => { const c = new Map(); for (const v of vals) { const k = JSON.stringify(v); c.set(k, (c.get(k) || 0) + 1); } return JSON.parse([...c].sort((a, b) => b[1] - a[1])[0][0]); };

@@ -1,8 +1,8 @@
 // One slide in Excalidraw: the scene it opens as, and what saving it writes. Pure, around src/deck/edit.js.
-import { openSlide, saveSlide, fromScene } from "../../src/deck/edit.js";
+import { openSlide, saveSlide, fromScene, componentOfRef } from "../../src/deck/edit.js";
 import { saveScoped } from "../../src/deck/steps.js";
 import { slideElements } from "../../src/deck/compile.js";
-import { tagCopies, untagCopies, copyEdits, renameCanvas, keepWhole, keepBindings } from "../../src/deck/components.js";
+import { tagCopies, untagCopies, copyEdits, renameCanvas, keepWhole, keepBindings, followArrows } from "../../src/deck/components.js";
 
 /** The canvas without the marks that make a component's copy select as one (see components.js). */
 export const plainCanvas = (els) => untagCopies(els).elements;
@@ -76,6 +76,9 @@ export function computeSave({ base, opened, canvas, scope, current, prefer }) {
     els = keepBindings(els, op, ce.rigid);
   }
   const r = cur ? saveSlide(b, op, els, { current: cur, prefer }) : saveScoped(b, op, els, scope);
+  // a component, or a copy, that changed size: the arrows joined to it still meet its edge
+  const comp = componentOfRef(opened.ref) != null;
+  if (r.saved && (comp || copies)) r.deck = followArrows(current ?? base, r.deck, { resized: !comp });
   if (copies && r.report) { r.report.copies = true; r.report.renamed = { ...Object.fromEntries(ids), ...(r.report.renamed || {}) }; }
   return r;
 }

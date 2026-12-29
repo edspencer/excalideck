@@ -9,6 +9,7 @@ library/        the deck library page (`excalideck library`): a card per deck, w
 editor/         the slide editor (React + Excalidraw), built by `npm run build:editor` into editor/dist. It, the library
                 and the player are pages of one app at one address; the last two name their deck as ?deck=<library id>. What can be
                 done with an open deck belongs in the editor, not the library
+                Components.jsx is the open slide's side of components, DeckComponents.jsx the deck's own page of them
 src/store/      how those pages reach decks: index.js says what a store must do, server.js is this machine's decks through
                 the local server, browser.js decks kept in the browser (IndexedDB; not used by the CLI). A page never calls an /api/ path itself. test/store-checks.mjs runs on every store
 src/scene.js    shared by player and CLI: load .excalidraw → slides, element keys, match() between slides

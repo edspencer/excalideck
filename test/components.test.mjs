@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseDeck, printDeck } from "../src/deck/deck.js";
 import { setPrecision } from "../src/deck/format.js";
-import { compileDeck } from "../src/deck/compile.js";
+import { compileDeck, pictureAt } from "../src/deck/compile.js";
 import { openSlide, saveSlide, componentRef } from "../src/deck/edit.js";
 import { makeComponent, placeComponent, resetCopy, overridesOf, detachCopy, renameComponent, deleteComponent, usesOf, slidesShowing,
   tagCopies, untagCopies, copyEdits, renameCanvas, findRepeats, applyRepeats, assertSameLook } from "../src/deck/components.js";
@@ -327,4 +327,103 @@ test("a whole copy moved on a later step is one `~ copy x,y` line; detaching spr
   // a whole copy only moves: anything else is per part
   const bad = parseDeck({ ...printDeck(d1), "slides/first.exd": printDeck(d1)["slides/first.exd"].replace("~ card.box", "~ card fill=\"#ffffff\"\n~ card.box") });
   assert.throws(() => compileDeck(bad), /a whole copy can only move/);
+});
+
+test("a copy's own size: it's said, reset, and given to the component, which the copies without one follow", async () => {
+  const { ownOf, copiesOn, followers, applyToComponent, SIZE } = await import("../src/deck/components.js");
+  const files = { "styles.exd": 'component box 200x100\n  rect body "Box" 0,0 200x100\n  text note "n" 20,60\n', "deck.exd": "excalideck 1\nsize 1600x900\n\na\nb\nc\n",
+    "slides/a.exd": 'slide "A"\nuse box x 100,100 300x200 body.fill=#ffc9c9\n', "slides/b.exd": 'slide "B"\nuse box x 50,50\n', "slides/c.exd": 'slide "C"\nuse box x 10,10 400x100\n' };
+  const d = parseDeck(files), body = (deck, ref) => pictureAt(deck, ref).elements.find((e) => e.id === "x.body");
+  assert.deepEqual([...ownOf(copiesOn(d, "a").get("x"))], [[SIZE, "300x200"], ["body.fill", "fill=#ffc9c9"]]);
+  assert.deepEqual(followers(d, "a", "x", [SIZE]), { follow: 1, others: 2 });
+  const r = applyToComponent(d, "a", "x", [SIZE]).deck;
+  assert.equal(body(r, "a").w, 300); assert.equal(body(r, "b").w, 300); assert.equal(body(r, "b").h, 200); assert.equal(body(r, "c").w, 400); assert.equal(body(r, "c").h, 100);
+  assert.deepEqual([pictureAt(r, "b").elements.find((e) => e.id === "x.note").x, pictureAt(r, "b").elements.find((e) => e.id === "x.note").y], [80, 170]);
+  assert.equal(body(r, "b").p.fill, undefined, "only what was asked for");
+  assert.equal(body(applyToComponent(d, "a", "x", ["body.fill"]).deck, "b").p.fill, "#ffc9c9");
+  assert.equal(copiesOn(resetCopy(d, "a", "x", SIZE).deck, "a").get("x").w, undefined);
+  assert.equal(copiesOn(resetCopy(d, "a", "x").deck, "a").get("x").w, undefined);
+  assert.equal(copiesOn(d, "a").get("x").w, 300, "the deck it was given is left alone");
+});
+
+const ARROWS = {
+  "styles.exd": "component box 200x100\n  rect body \"Box\" 0,0 200x100\n",
+  "deck.exd": "excalideck 1\nsize 1600x900\n\na\n  a:2\nb\nc\n",
+  // left's arrow leaves its right edge, 6 away, halfway down; the step moves the other end
+  "slides/a.exd": 'slide "A"\nuse box left 100,100\nrect r "R" 600,100 200x100\narrow go 306,150 pts=288,0 from=left.body to=r\narrow bent 200,206 pts=0,100;400,100 from=left.body\narrow free 306,180 pts=100,0\n\nstep "A2"\n~ go 306,150 pts=288,50\n',
+  "slides/b.exd": 'slide "B"\nrect r "R" 100,100 200x100\nuse box x 600,100\narrow go 306,150 pts=288,0 from=r to=x.body\n',
+  "slides/c.exd": 'slide "C"\nuse box x 600,100 300x200\narrow go 306,150 pts=288,0 to=x.body\n',
+};
+test("arrows joined to a copy still meet its edge when the component's size changes, on every slide and step", async () => {
+  const { followArrows } = await import("../src/deck/components.js");
+  const d = parseDeck(ARROWS), after = parseDeck({ ...ARROWS, "styles.exd": "component box 300x200\n  rect body \"Box\" 0,0 300x200\n" });
+  const line = (deck, ref, id) => { const [s, k] = ref.split(":"), e = pictureAt(deck, s, +(k ?? 1)).elements.find((x) => x.id === id); return `${e.x},${e.y} ${e.p.pts}`; };
+  followArrows(d, after);
+  assert.equal(line(after, "a", "go"), "406,200 188,-50", "6 from the right edge, still halfway down; the other end stays");
+  assert.equal(line(after, "a", "bent"), "250,306 0,0;350,0", "a square corner stays square");
+  assert.equal(line(after, "a", "free"), "306,180 100,0", "not joined to it");
+  assert.equal(line(after, "a:2", "go"), "406,200 188,0");
+  assert.equal(line(after, "b", "go"), "306,150 288,50", "the end that points at it");
+  assert.equal(line(after, "c", "go"), "306,150 288,0", "a copy with its own size didn't change");
+  const again = printDeck(after); followArrows(after, after); assert.deepEqual(printDeck(after), again);
+});
+
+test("arrows follow when a copy's size goes to the component, and when it's put back", async () => {
+  const { applyToComponent, SIZE } = await import("../src/deck/components.js");
+  const d = parseDeck({ ...ARROWS, "slides/c.exd": 'slide "C"\nuse box x 600,100 300x200\narrow go 906,200 pts=100,0 from=x.body\n' });
+  const at = (deck, slug) => { const e = pictureAt(deck, slug).elements.find((x) => x.id === "go"); return `${e.x},${e.y} ${e.p.pts}`; };
+  const r = applyToComponent(d, "c", "x", [SIZE]).deck;
+  assert.equal(at(r, "b"), "306,150 288,50");
+  assert.equal(at(r, "c"), "906,200 100,0", "this copy looks as it did");
+  assert.equal(at(resetCopy(d, "c", "x", SIZE).deck, "c"), "806,150 200,50");
+});
+
+test("a dismissed suggestion is a line in deck.exd, kept through a save with its comment, and can come back", async () => {
+  const { dismissRepeat, restoreRepeats } = await import("../src/deck/components.js");
+  const d = parseDeck({ "deck.exd": "excalideck 1\nsize 1600x900\nbackground #ffffff\n# just a heading\ndismissed \"label|rect|old\"\n\ndismissed\n", "slides/dismissed.exd": 'slide "A slide can be called dismissed"\n' });
+  assert.deepEqual(d.dismissed.map((x) => x.key), ["label|rect|old"]); assert.equal(d.order[0].ref, "dismissed");
+  const key = 'label|rect|say "hi"', r = dismissRepeat(d, key).deck, text = printDeck(r)["deck.exd"];
+  assert.match(text, /# just a heading\ndismissed "label\|rect\|old"\ndismissed "label\|rect\|say \\"hi\\""\n\ndismissed\n$/);
+  assert.deepEqual(parseDeck(printDeck(r)).dismissed.map((x) => x.key), ["label|rect|old", key]);
+  assert.equal(d.dismissed.length, 1, "the deck it was given is left alone");
+  assert.equal(dismissRepeat(r, key).deck, r);
+  assert.deepEqual(restoreRepeats(r, [key]).deck.dismissed.map((x) => x.key), ["label|rect|old"]);
+});
+
+test("suggestions: the same thing on three slides is likely, on two it isn't, and one size alone is last", async () => {
+  const { tierOf, whereUsed } = await import("../editor/src/suggestions.js");
+  const slide = (n, extra) => `slide "S${n}"\nrect api "API" ${n * 10},100 ${200 + n * 10}x90\n${extra}\n`;
+  const d = parseDeck({ "deck.exd": "excalideck 1\nsize 1600x900\n\ns1\ns2\ns3\n", "slides/s1.exd": slide(1, 'rect q "Q" 500,500 120x60\nrect q2 "Q" 700,500 120x60\nrect m "One" 0,700 300x44 fill=#ffc9c9'),
+    "slides/s2.exd": slide(2, 'rect q "Q" 500,500 120x60\nrect m "Two" 0,700 300x44 fill=#a5d8ff'), "slides/s3.exd": slide(3, 'rect m "Three" 0,700 300x44 fill=#b2f2bb') });
+  const tier = Object.fromEntries(findRepeats(d).map((g) => [g.key.split("|").slice(0, 3).join("|"), tierOf(g)]));
+  assert.deepEqual(tier, { "label|rect|api": "likely", "label|rect|q": "maybe", "size|rect|150": "size" });
+  const c = parseDeck(ARROWS), u = whereUsed(c, compileDeck(c)).get("box");
+  assert.equal(u.copies, 3); assert.deepEqual(u.slides.map((s) => [s.slug, s.own]), [["a", []], ["b", []], ["c", ["size"]]]); assert.deepEqual([...u.refs], ["a", "a:2", "b", "c"]); assert.deepEqual(u.slides[2].boxes, [[600, 100, 300, 200]]);
+});
+
+test("making components of repeats works with a built-in agenda, whose cards show the slides in miniature", () => {
+  // The numbers matter: the box in "road" comes out 16.225 high on its card, which used to round two ways.
+  const d = parseDeck(files({
+    "deck.exd": `
+excalideck 1
+size 1600x900
+
+agenda spotlight "The journey"
+
+section start
+section order
+section sort
+section road
+  planning
+section door
+  screen
+  app
+`,
+    "styles.exd": `style svc rect stroke="#1971c2" fill="#a5d8ff" fs=26\n`,
+    "slides/planning.exd": `slide "Planning"\nrect route "Route planner" .svc 470,380 270x110\n`,
+    "slides/screen.exd": `slide "Screen"\nrect route "Route planner" .svc 1220,200 260x100\n`,
+    "slides/app.exd": `slide "App"\nrect route "Route planner" .svc 120,200 260x100\n`,
+  }));
+  const g = findRepeats(d).find((x) => x.label === "Route planner");
+  assert.equal(applyRepeats(d, g, g.uses.map((u) => `${u.slug}/${u.id}`), "route").made, 3);
 });
