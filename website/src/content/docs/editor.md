@@ -78,7 +78,9 @@ change to the files.
 Click **Agenda** at the top of the list. The page shows the agenda as it will look and lets you pick its style:
 Camera board, One by one, Spotlight, Route, Cards, or a board you drew yourself. Under the style you can set
 **Walk through the agenda** (each item gets its own press before the first section) and when to **return** to the
-agenda between sections. **Play** runs it on the page.
+agenda between sections. **Background** changes the agenda's colour, and its text and marks change to stay readable;
+**Reset** goes back to the style's own. **Footer** is a line of text under the whole agenda. A board you drew yourself
+has neither, as you draw them. **Play** runs it on the page.
 
 Click a card for its own settings: its title, whether it gets its own press, its **picture** (one of its slides, an
 image, none, or **Upload…** for a new image, which goes into the deck's `images/`), whether to come back to the agenda

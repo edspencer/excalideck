@@ -363,7 +363,7 @@ const scaleTo = (els, k) => els.map((e) => ({ ...e, x: e.x * k, y: e.y * k, widt
 /** What the built-in styles draw from: the agenda's title, and each card's title, length and picture. */
 export function agendaContext(deck, plan) {
   const ag = deck.agenda;
-  return { title: ag.title ?? "Agenda", n: plan.cards.length, opt: !ag.even,
+  return { title: ag.title ?? "Agenda", n: plan.cards.length, opt: !ag.even, background: ag.background, footer: ag.footer,
     cards: plan.cards.map((c) => ({ id: c.id, k: c.k, title: c.title, n: c.n, pic: cardPicture(deck, c) })) };
 }
 function cardPicture(deck, c) {

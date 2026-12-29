@@ -92,6 +92,32 @@ test("Edit opens in the same tab and address, saves, and goes back; decks and ta
   } finally { await browser.close(); await l.close(); rmSync(dir, { recursive: true, force: true }); }
 });
 
+test("the agenda page sets the background and the footer, one change each, and puts them back", { skip }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "exd-app-")), deck = join(dir, "talk.deck");
+  mkdirSync(join(deck, "slides"), { recursive: true });
+  const plain = 'excalideck 1\nsize 1600x900\nbackground #ffffff\n\nagenda camera\n  section a "First part"\n\nsection a\n  one\n';
+  writeFileSync(join(deck, "deck.exd"), plain); writeFileSync(join(deck, "slides/one.exd"), 'slide "One"\nrect b "Box" 100,100 400x200\n');
+  const { server } = createServer({ root: ROOT, version: "0.0.0", library: { config: { folders: [{ path: dir, name: "talks" }], decks: [] } } });
+  const l = await listen(server, 0), browser = await pw.chromium.launch();
+  const file = async (want) => { let f; for (let t = 0; t < 100 && (f = readFileSync(join(deck, "deck.exd"), "utf8")) !== want; t++) await new Promise((r) => setTimeout(r, 50)); assert.equal(f, want); };
+  const withLines = (...x) => plain.replace("agenda camera\n", `agenda camera\n${x.map((t) => `  ${t}\n`).join("")}`);
+  try {
+    const page = await browser.newPage({ viewport: { width: 1300, height: 800 } }); page.setDefaultTimeout(8000);
+    await page.goto(`http://127.0.0.1:${l.port}/editor/?deck=${encodeURIComponent("talks/talk.deck")}`);
+    await page.click(".row.k-agenda");
+    assert.equal(await page.inputValue(".agenda input[type=color]"), "#22303c", "the style's own, to start with");
+    await page.fill(".agenda input[type=color]", "#1d3a5f"); await page.dispatchEvent(".agenda input[type=color]", "change");
+    await file(withLines("background #1d3a5f"));
+    await page.fill(".ag-footer", "  Questions   any time "); await page.keyboard.press("Enter");
+    await file(withLines("background #1d3a5f", 'footer "Questions any time"'));
+    await page.click(".agenda button:has-text('Reset')");
+    await file(withLines('footer "Questions any time"'));
+    await page.waitForFunction(() => document.querySelector(".agenda input[type=color]").value === "#22303c");
+    await page.fill(".ag-footer", ""); await page.keyboard.press("Enter");
+    await file(plain);
+  } finally { await browser.close(); l.close?.(); server.close(); server.closeAllConnections(); rmSync(dir, { recursive: true, force: true }); }
+});
+
 test("New makes a deck in the folder that's chosen, and opens it in the editor", { skip }, async () => {
   const dir = mkdtempSync(join(tmpdir(), "exd-app-"));
   mkdirSync(join(dir, "one")); mkdirSync(join(dir, "two"));

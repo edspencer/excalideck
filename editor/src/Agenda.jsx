@@ -4,7 +4,7 @@
 // one undo; an agent's edits to the files show up here as they land.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AUTO_MIN, STYLE_LIST, STYLES, agendaPlan } from "../../src/deck/agenda.js";
-import { setStyle, setTitle, setWalk, setReturn, setRouteEven, setSection, toSettings } from "../../src/deck/agenda-edit.js";
+import { setStyle, setTitle, setWalk, setReturn, setRouteEven, setSection, setBackground, setFooter, toSettings } from "../../src/deck/agenda-edit.js";
 import { renameSection, addSection } from "../../src/deck/structure.js";
 import { boardFrame, hitsOf, stylePreview, playRun, sceneOf } from "./agenda-view.js";
 import { I } from "./icons.jsx";
@@ -37,6 +37,20 @@ export function PlayerView({ scene, sig, frame = 0, live = false, onWin, classNa
         src={`/player/?${live ? "" : "static&"}nohud&file=${encodeURIComponent(l.url)}&frame=${frame + 1}`} />)}
     </div>
   );
+}
+
+// The background: one change when a colour is settled on, not one for each colour passed over in the picker
+function Background({ color, own, set }) {
+  const input = useRef(null), latest = useRef(set); latest.current = set;
+  useEffect(() => {
+    const el = input.current, on = () => latest.current("agenda background", (d) => setBackground(d, el.value));
+    el.addEventListener("change", on); return () => el.removeEventListener("change", on);
+  }, []);
+  useEffect(() => { input.current.value = color ?? own; }, [color, own]);
+  return <div className="ag-set">
+    <label>Background <input ref={input} type="color" defaultValue={color ?? own} title="The agenda's background. Its text and marks change to suit." /></label>
+    {color && <button className="lnk" onClick={() => set("the style's own background", (d) => setBackground(d, null))} title="Back to the style's own background">Reset</button>}
+  </div>;
 }
 
 // One style's loop for the picker, drawn from your own sections and settings
@@ -141,6 +155,10 @@ export function Agenda({ deck: files, slides, rows, thumbs, sel, setSel, change,
           <div className="seg">{RET.map(([v, l]) => <button key={v} className={(ag.ret ?? "auto") === v ? "on" : ""} aria-pressed={(ag.ret ?? "auto") === v} onClick={() => (ag.ret ?? "auto") !== v && set("return setting", (d) => setReturn(d, v))} title={v === "auto" ? `After a section of ${AUTO_MIN} or more slides; otherwise straight to the next title card` : ""}>{l}</button>)}</div>
         </div>
         {opt && <label className="chk ag-opt"><input type="checkbox" checked={optOn} onChange={(e) => { const on = e.target.checked; set(opt.label, (d) => setRouteEven(d, !on)); }} /><span>{opt.label}</span></label>}
+        {style !== DRAWING && <Background color={ag.background} own={style.bg} set={set} />}
+        {style !== DRAWING && <label className="ag-set">Footer <input key={ag.footer ?? ""} className="ag-footer" defaultValue={ag.footer ?? ""} placeholder="None" title="A line of text under the whole agenda"
+          onBlur={(e) => { const v = e.target.value.replace(/\s+/g, " ").trim(); if (v !== (ag.footer ?? "")) set("agenda footer", (d) => setFooter(d, v)); }}
+          onKeyDown={(e) => { if (e.key === "Enter") e.target.blur(); if (e.key === "Escape") { e.target.value = ag.footer ?? ""; e.target.blur(); } }} /></label>}
       </div>
       <div className="ag-hint">{handMade ? "This agenda was arranged by hand in ways these settings can't say, so it plays as it is. Changing a setting here rewrites it from the settings." : walkHint}</div>
 

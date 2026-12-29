@@ -56,6 +56,10 @@ export const setWalk = (deck, walk) => settled(deck, (d) => {
 });
 export const setReturn = (deck, rule) => settled(deck, (d) => { if (rule === "auto") delete d.agenda.ret; else d.agenda.ret = rule; });
 export const setRouteEven = (deck, even) => settled(deck, (d) => { if (even) d.agenda.even = true; else delete d.agenda.even; });
+/** The built-in styles' background, "#rrggbb"; null for the style's own. */
+export const setBackground = (deck, color) => settled(deck, (d) => { if (color) d.agenda.background = color; else delete d.agenda.background; });
+/** The line of text under the whole agenda; empty for none. */
+export const setFooter = (deck, line) => settled(deck, (d) => { if (line) d.agenda.footer = line; else delete d.agenda.footer; });
 /** One section's settings: ret (auto/yes/no), picture (a slide, an image, "none", or null for its first slide), off, skip. */
 export const setSection = (deck, id, patch) => settled(deck, (d) => {
   const s = sec(d, id);

@@ -8,6 +8,8 @@
 //     return always                come back to the agenda between sections: auto (default: after 5 or more slides),
 //                                  always or never
 //     route even                   Route's one option: stops evenly spaced, not by section length
+//     background #1d3a5f           a built-in style's background, instead of its own; its text and marks are recoloured to suit
+//     footer "Questions any time"  a line of text under the whole agenda, in a built-in style
 //     board agenda-board           your own drawing of the agenda (slides/agenda-board.exd), for the `drawing` style
 //     section today "Where we are" picture=flow:2 return=yes off skip
 // and in the running order, `section today` starts the section; the slides after it are in it.

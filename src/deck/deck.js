@@ -194,11 +194,13 @@ function parseManifest(text, deck) {
         }
         deck.agenda.sections.push(s); return;
       }
-      if (inAgenda && ind > 0 && !deck.agenda.legacy && ["walk", "return", "route", "board"].includes(tk[0])) {
+      if (inAgenda && ind > 0 && !deck.agenda.legacy && ["walk", "return", "route", "board", "background", "footer"].includes(tk[0])) {
         const ag = deck.agenda, p = nb.take(); if (p) (ag.pres ??= {})[tk[0]] = p;
         if (tk[0] === "walk") ag.walk = tk.length > 1 ? tk.slice(1) : "all";
         else if (tk[0] === "return") { if (!["auto", "always", "never"].includes(tk[1])) throw new Error("return is auto, always or never"); if (tk[1] !== "auto") ag.ret = tk[1]; }
         else if (tk[0] === "route") { if (tk[1] !== "even") throw new Error("route takes one word: even"); ag.even = true; }
+        else if (tk[0] === "background") { if (!/^#[0-9a-f]{6}$/i.test(tk[1])) throw new Error("the agenda's background is a colour like #1d3a5f"); ag.background = tk[1]; }
+        else if (tk[0] === "footer") { if (tk[1]?.[0] !== '"') throw new Error('footer takes a line of text in quotes'); ag.footer = JSON.parse(tk[1]); }
         else ag.board = tk[1];
         return;
       }
@@ -298,6 +300,8 @@ export function printDeck(deck, notes = {}) {
       if (ag.walk) m.push(...P("walk"), `  walk${ag.walk === "all" ? "" : " " + ag.walk.join(" ")}`);
       if (ag.ret && ag.ret !== "auto") m.push(...P("return"), `  return ${ag.ret}`);
       if (ag.even) m.push(...P("route"), "  route even");
+      if (ag.background) m.push(...P("background"), `  background ${ag.background}`);
+      if (ag.footer) m.push(...P("footer"), `  footer ${q(ag.footer)}`);
       if (ag.board) m.push(...P("board"), `  board ${ag.board}`);
     }
     for (const s of ag.sections) m.push(...(s.pre || []), `  section ${s.id}${s.card ? ` card=${s.card}` : ""}${s.title != null ? " " + q(s.title) : ""}${s.picture ? ` picture=${s.picture}` : ""}${s.ret ? ` return=${s.ret}` : ""}${s.off ? " off" : ""}${s.skip ? " skip" : ""}`);

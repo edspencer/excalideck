@@ -9,8 +9,9 @@ import { convert } from "../src/deck/convert.js";
 import { compileDeck, toExcalidrawScene } from "../src/deck/compile.js";
 import { parseDeck, printDeck } from "../src/deck/deck.js";
 import { setPrecision } from "../src/deck/format.js";
-import { agendaPlan, STYLE_IDS } from "../src/deck/agenda.js";
-import { toSettings, setStyle, setWalk, setReturn, setSection, setTitle } from "../src/deck/agenda-edit.js";
+import { agendaPlan, agendaStates, STYLE_IDS, STYLES } from "../src/deck/agenda.js";
+import { toSettings, setStyle, setWalk, setReturn, setSection, setTitle, setBackground, setFooter } from "../src/deck/agenda-edit.js";
+import { contrast } from "../src/deck/agenda-styles.js";
 import { addSection } from "../src/deck/structure.js";
 import { check } from "../src/check.js";
 
@@ -33,7 +34,7 @@ const lines = (files) => files["deck.exd"].split("\n");
 const changed = (a, b) => { const A = lines(printDeck(a)), B = lines(printDeck(b)); return [...A.filter((x) => !B.includes(x)), ...B.filter((x) => !A.includes(x))]; };
 
 test("settings print back as written, and defaults are left out", () => {
-  const f = deck('agenda route "Plan"\n  walk s1 s3\n  return never\n  route even', [2, 0, 6], { s2: "picture=none return=yes skip", s3: "off" });
+  const f = deck('agenda route "Plan"\n  walk s1 s3\n  return never\n  route even\n  background #1d3a5f\n  footer "Ask \\"why\\" any time"', [2, 0, 6], { s2: "picture=none return=yes skip", s3: "off" });
   assert.equal(printDeck(parseDeck(f))["deck.exd"], f["deck.exd"]);
   const bare = deck("agenda spotlight", [2, 3]);
   const d = parseDeck(bare);
@@ -54,6 +55,46 @@ test("every style compiles, with 1, 3, 5 and 8 sections, an empty one and no pic
     const gotos = scene.elements.filter((e) => e.customData?.excalideck?.goto);
     assert.ok(gotos.length >= n, `${style} ${n}: each item links to its section`);
   }
+});
+
+test("a background and a footer: every style, any colour, 1 to 8 sections; without them, nothing changes", () => {
+  assert.throws(() => parseDeck(deck("agenda camera\n  background blue", [1])), /colour like/);
+  assert.throws(() => parseDeck(deck("agenda camera\n  footer Hello", [1])), /in quotes/);
+  const C = (n, o) => ({ title: "Agenda", n, opt: true, cards: NAMES.slice(0, n).map((title, k) => ({ id: `s${k}`, k, title, n: k + 1, pic: null })), ...o });
+  const states = (n) => { const S = agendaStates({ cards: C(n).cards, picks: C(n).cards.map((c) => c.k), returnsAfter: () => true }); return [...S.opening, S.back(n - 1), S.enter(0), S.aside(0), S.aside(null)]; };
+  const over = (top, under, op) => "#" + [1, 3, 5].map((i) => { const a = parseInt(under.slice(i, i + 2), 16), b = parseInt(top.slice(i, i + 2), 16); return Math.round(a + (b - a) * op).toString(16).padStart(2, "0"); }).join("");
+  for (const st of Object.values(STYLES)) for (const n of [1, 3, 5, 8]) for (const s of states(n)) {
+    const els = (c) => { const r = st.render(c, s); return r.els || r; };
+    assert.deepEqual(els(C(n, { background: st.bg })), els(C(n)), `${st.id}: the style's own colour is the same as none`);
+    for (const background of ["#ffffff", "#000000", "#777777", "#ffd84d", "#2fa58a", "#c0392b", "#1d3a5f"].filter((c) => c !== st.bg)) {
+      const E = els(C(n, { background, footer: "Questions any time" })), at = `${st.id} ${n} ${s.phase} ${background}`;
+      assert.equal(E.find((e) => e.id === "ag-background").backgroundColor, background, at);
+      const foot = E.filter((e) => e.text === "Questions any time");
+      if (["full", "back", "aside"].includes(s.phase)) { // the footer: there, on the slide, and clear of everything else
+        assert.equal(foot.length, 1, at); const f = foot[0]; assert.ok(f.y + f.height <= 900, at);
+        for (const e of E) if (e !== f && e.id !== "ag-background" && e.opacity) assert.ok(e.y + e.height <= f.y + 1 || e.y >= f.y + f.height, `${at}: ${e.id} is on the footer`);
+      }
+      if (s.phase === "walk") assert.equal(foot.length, 0, at);
+      // text that sits straight on the background (every style's, but for what's on a card, a pill or a bar)
+      const boxes = E.filter((e) => e.type !== "text" && e.type !== "line" && e.id !== "ag-background" && !/^#.{6}0|transparent/.test(e.backgroundColor));
+      for (const t of E.filter((e) => e.type === "text" && e.opacity)) {
+        const x = t.x + t.width / 2, y = t.y + t.height / 2;
+        if (boxes.some((b) => x > b.x && x < b.x + b.width && y > b.y && y < b.y + b.height)) continue;
+        assert.ok(contrast(over(t.strokeColor.slice(0, 7), background, t.opacity / 100), background) >= 3, `${at}: "${t.text}" can't be read`);
+      }
+    }
+  }
+});
+
+test("Camera board: the card the camera is on lights up, and Next is on a pill that comes and goes with it", () => {
+  const S = compileDeck(parseDeck(deck("agenda camera\n  walk", [2, 6, 1]))), find = (s, re) => s.raw.find((e) => re.test(e.id));
+  S.filter((s) => s.phase === "walk").forEach((s, k) => [1, 2, 3].forEach((c) => {
+    const lit = find(s, new RegExp(`^ag-cam-s${c}-card$`));
+    assert.equal(lit.strokeColor, c === k + 1 ? "#ffffff" : "#ffffff8c"); assert.equal(lit.backgroundColor, c === k + 1 ? "#00000000" : "#00000033");
+  }));
+  const back = S.find((s) => s.phase === "back"), pill = (c) => find(back, new RegExp(`^ag-cam-s${c}-next-pill$`));
+  assert.equal(pill(3).opacity, 100); assert.equal(pill(1).opacity, 0);
+  for (const part of ["next-pill", "next-"]) { const e = back.raw.find((x) => x.id.startsWith(`ag-cam-s1-${part}`)); assert.equal(e.customData.excalideck.alt.next.opacity, 100); }
 });
 
 test("the plan: picks, returns (auto at five slides), off and skip", () => {
@@ -78,6 +119,9 @@ test("each setting is one small change to deck.exd", () => {
   assert.deepEqual(changed(d, setTitle(d, "Our plan").deck), ["agenda spotlight", 'agenda spotlight "Our plan"']);
   assert.deepEqual(changed(d, setSection(d, "s2", { skip: true }).deck), ['  section s2 "How it works"', '  section s2 "How it works" skip']);
   assert.deepEqual(changed(d, setSection(d, "s2", { ret: "no", picture: "s2-3" }).deck), ['  section s2 "How it works"', '  section s2 "How it works" picture=s2-3 return=no']);
+  assert.deepEqual(changed(d, setBackground(d, "#1d3a5f").deck), ["  background #1d3a5f"]);
+  assert.deepEqual(changed(d, setFooter(d, "Questions any time").deck), ['  footer "Questions any time"']);
+  for (const back of [setBackground(setBackground(d, "#1d3a5f").deck, null), setFooter(setFooter(d, "Hello").deck, "")]) assert.deepEqual(changed(d, back.deck), []);
   const added = addSection(d, { at: d.order.length });
   assert.ok(lines(printDeck(added.deck)).includes(`section ${added.id}`));
 });
