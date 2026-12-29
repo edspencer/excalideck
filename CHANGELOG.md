@@ -1,5 +1,21 @@
 # excalideck
 
+## 0.13.0
+
+### Minor Changes
+
+- [#47](https://github.com/edspencer/excalideck/pull/47) [`393e534`](https://github.com/edspencer/excalideck/commit/393e534d634230f0cd805a675efbb795a7dfa947) Thanks [@edspencer](https://github.com/edspencer)! - `excalideck guide` prints how to edit a deck folder's files, written for an agent that has never seen one: the lines, what moves and what fades, how to make something appear after the others have moved, and how to check the result. New and converted decks point to it from the first line of `deck.exd`, and the Claude Code skill now covers deck folders. `excalideck guide good-decks` is a short, optional page on what makes a good deck.
+
+- [#49](https://github.com/edspencer/excalideck/pull/49) [`2d323f5`](https://github.com/edspencer/excalideck/commit/2d323f52109c6cfaa3701d68231153a3943fee3b) Thanks [@edspencer](https://github.com/edspencer)! - A deck that's playing now follows its files wherever you play it. Present in the editor, and a plain `/player/?deck=` link, used to need a refresh to show a change made by an agent or another program; only the library's own Present and `serve` picked it up.
+  
+  You also keep your place better: the player stays on the slide you were on when slides are added, removed or moved before it. A change that arrives during a transition waits for it to finish, and the "reloaded" message is gone, since an audience could see it.
+  
+  Each slide's frame in a deck folder's `.excalidraw` export now says which slide file it came from, in `customData`.
+
+### Patch Changes
+
+- [#50](https://github.com/edspencer/excalideck/pull/50) [`9a511bf`](https://github.com/edspencer/excalideck/commit/9a511bf9d84f3ee8f2d4243f301a9d45a9fb07fe) Thanks [@edspencer](https://github.com/edspencer)! - Going between a slide with `drift` and one without, the slow zoom now ends when the slide has arrived, not when its last shape has come in: 0.9 seconds after the key press in a `fade`, 1.15 in a `morph` or `zoom`, times the slide's speed. Before, a `delay` on the new slide stretched the zoom, so its first shapes came in while the picture was still moving.
+
 ## 0.12.0
 
 ### Minor Changes
