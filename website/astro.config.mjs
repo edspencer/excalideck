@@ -55,6 +55,7 @@ export default defineConfig({
 						{ label: 'Edit in the slide editor', slug: 'editor' },
 						{ label: 'The deck format', slug: 'deck-format' },
 						{ label: 'Edit a deck by hand', slug: 'hand-editing' },
+						{ label: 'What makes a good deck', slug: 'good-decks' },
 					],
 				},
 				{

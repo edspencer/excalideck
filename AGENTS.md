@@ -19,7 +19,9 @@ src/contract/   files copied from cli-contract (see below) — don't edit them e
 lib/            the builder library (Deck / Frame)
 cli/            the `excalideck` command: main.mjs (parsing + dispatch), serve, server, library (config.json), edit (the
                 editor's routes), deck-store (safe writes to a deck folder), media, doctor, paths
-skills/         the Claude Code skill (SKILL.md + api.md), the main way people use this
+skills/         the Claude Code skill (SKILL.md + api.md), the main way people use this. deck-folders.md (how to edit a deck
+                folder's .exd files) and good-decks.md are also what `excalideck guide` prints and two docs pages: change them
+                here, then run `node website/scripts/guide-pages.mjs`. New decks point to the guide from deck.exd's first line
 examples/       snapline/build.mjs → snapline.excalidraw (the demo, a template, and `serve`'s fallback);
                 board/build.mjs → board.excalidraw (the topic-board demo);
                 snapline-board/build.mjs (Snapline as a five-section talk with a board)

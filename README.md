@@ -41,6 +41,9 @@ Claude writes a short builder script, runs `excalideck build` to generate the de
 boxes, labels that don't fit, arrows cutting through boxes, and a report of what every transition will
 morph), renders the slides to PNG to look at them, and hands you `excalideck serve talk.excalidraw`.
 
+To change a deck folder (`talk.deck/`, one small text file per slide), just ask any agent: the deck's first line points it
+to `excalideck guide`, which explains the files.
+
 **Nothing leaves your machine.** The builder, checker and player all run locally, and the hosted player reads
 dropped files in your browser without uploading them. That makes it fine for confidential architecture.
 
@@ -120,6 +123,7 @@ npm install -g excalideck   # or: npx excalideck, or use the plugin, which puts 
 | `excalideck library` | every deck in `~/.excalideck/config.json` on one page: click one to edit it, or present it; `excalideck add <folder>` fills it |
 | `excalideck render deck.excalidraw` | PNG per slide + `sheet.png` with all of them * |
 | `excalideck record deck.excalidraw` | a `.webm` of the deck playing through * |
+| `excalideck guide` | how to edit a deck folder's files, for an agent or by hand |
 | `excalideck doctor` | can it run here? One line per check, a fix under each failure (`--json`) |
 | `excalideck busy` | is the one running here busy? For scripts (`--json`) |
 

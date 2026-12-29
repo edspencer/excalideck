@@ -1,6 +1,6 @@
 ---
 name: excalideck
-description: Build and present animated slide decks of hand-drawn architecture diagrams (Excalidraw style) where boxes and arrows morph, zoom and draw themselves between slides. Use when the user wants slides, a talk, a walkthrough or an animated explanation of a system/architecture/process, or wants to present an existing .excalidraw file.
+description: Build and present animated slide decks of hand-drawn architecture diagrams (Excalidraw style) where boxes and arrows morph, zoom and draw themselves between slides. Use when the user wants slides, a talk, a walkthrough or an animated explanation of a system/architecture/process, wants to present an existing .excalidraw file, or wants to change a deck folder (a folder with a deck.exd and slides/*.exd files).
 ---
 
 # excalideck
@@ -9,6 +9,10 @@ excalideck turns an `.excalidraw` file into a presentation: **every frame is a s
 appear on consecutive slides **morph** (move, resize, recolour). New ones fade/pop/draw in, and a box can
 **grow into a region** to reveal what's inside. You write the deck as a short Node script with the builder
 library; the output is a normal `.excalidraw` file the user can also open and edit at excalidraw.com.
+
+**Is there already a deck folder** (a folder with a `deck.exd` in it)? Then don't write a script or convert it: read
+[deck-folders.md](deck-folders.md) and edit its text files. The rest of this page is for making a new talk with a script,
+though how matching works, the transitions and the layout rules are the same.
 
 Everything runs locally. Nothing is uploaded anywhere, so it is fine for confidential architecture.
 
@@ -24,6 +28,7 @@ Tools (the `excalideck` command is on PATH when this plugin is enabled; otherwis
 | `excalideck serve talk.excalidraw --open` | present it in a browser; reloads on change |
 | `excalideck dev talk.mjs` | for the user: rebuild + check + live-reload on every save |
 | `excalideck record talk.excalidraw` | a `.webm` video of the deck playing through |
+| `excalideck guide` | how to edit a deck folder: the same text as [deck-folders.md](deck-folders.md) |
 | `excalideck doctor` | when something won't run: one line per check, with a fix under each failure |
 
 Every command takes `--help`. Errors are `excalideck: <message>` on stderr, and the exit codes are the usual

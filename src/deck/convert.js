@@ -8,6 +8,7 @@
 // - Styles: only exact repeats of the same look (3 uses or more). Look-alikes that differ are listed, not merged.
 // - The agenda: a builder board (cards keyed "board card N") becomes one board picture, sections and cameras, when
 //   the generated slides come out the same as the original ones; anything else stays an ordinary slide.
+import { GUIDE_LINE } from "../store/rules.js";
 import { loadScene, match, parseFrameName } from "../scene.js";
 import { fromExcalidraw, printElement, resolve, defaults, same, textSize, r2, isLine, hashSeed } from "./format.js";
 import { emptyDeck, printItem } from "./deck.js";
@@ -259,6 +260,7 @@ export function convert(data, opts = {}) {
 
   if (o.styles) report.styles = extractStyles(deck);
   report.nearMatches = nearMatches(deck);
+  deck.pre = { excalideck: [GUIDE_LINE] };
   return { deck, report };
 
   // ── helpers that need the slides ───────────────────────────────────────────

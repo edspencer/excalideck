@@ -15,6 +15,7 @@ excalideck check <deck.excalidraw> [--json] [--verbose]
 excalideck convert <deck.excalidraw> [--out <folder>] [--precision <n>] · export <folder> [--out <file>]
 excalideck render <deck.excalidraw> [--out <dir>] [--frame <n>] [--scale <n>]
 excalideck record <deck.excalidraw> [--out <file.webm>] [--width <n>] [--hold <ms>]
+excalideck guide [good-decks]
 excalideck busy [--json]
 excalideck doctor [--json] [--offline]
 excalideck --help | --version
@@ -41,6 +42,7 @@ the command that does take it.
 | `export <folder>` | write a deck folder as one `.excalidraw` file, one frame per slide |
 | `render <deck>` | a PNG per slide, plus `sheet.png` with all of them. Needs Playwright ([PNGs and video](/render-and-record/)) |
 | `record <deck>` | a `.webm` of the deck playing through. Needs Playwright |
+| `guide` | print how to edit a deck folder's files, for an agent or by hand ([the same text here](/hand-editing/)). `guide good-decks` prints [What makes a good deck](/good-decks/) |
 | `busy` | is the excalideck running here busy? It never is (below) |
 | `doctor` | can excalideck run here? One line per check, with a fix under each failure |
 
