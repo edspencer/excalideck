@@ -141,8 +141,13 @@ default:
 | `walk today next` | only those items get their own press | |
 | `return always` / `return never` | come back to the agenda between sections | back after a section of 5 or more slides |
 | `route even` | Route spaces its stops evenly | spaced by section length |
+| `background #1d3a5f` | the agenda's background | the style's own |
+| `footer "Questions any time"` | a line of text under the whole agenda | none |
 | `board agenda-board` | the slide `drawing` shows | |
 | `section <id> "Title"` | a section, and its card | |
+
+`background` takes a colour as `#` and six digits, and works with every style but `drawing`, as `footer` does. The
+style's text and marks change to stay readable on it.
 
 A section line can end with `picture=` (a slide such as `flow:2`, an image in `images/`, or `none`; by default its
 first slide), `return=yes` or `return=no` (just after this section), `off` (no card on the agenda: its slides still

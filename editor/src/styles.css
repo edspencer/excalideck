@@ -374,6 +374,9 @@ body:has(.splitter.active) iframe, body:has(.splitter.active) .excalidraw { poin
 .ag-allnone { display: inline-flex; gap: 8px; margin-left: -6px; font-size: 12.5px; }
 .ag-set { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
 .ag-opt { font-size: 13px; }
+.ag-set label { display: inline-flex; align-items: center; gap: 4px; }
+.ag-set input[type=color] { width: 30px; height: 22px; padding: 1px; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer; }
+.ag-footer { width: 190px; border: 1px solid var(--line); border-radius: 7px; padding: 4px 8px; font: inherit; color: var(--ink); }
 .ag-hint { font-size: 12px; color: var(--muted); padding: 5px 16px 0; min-height: 21px; }
 .ag-stage { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; padding: 6px 14px 4px; }
 .board { position: relative; overflow: hidden; border-radius: 6px; box-shadow: 0 2px 14px rgba(20, 30, 40, .16); background: #e9ebef; }
