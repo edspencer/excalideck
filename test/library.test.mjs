@@ -203,7 +203,7 @@ test("the library page: a card per deck, with a picture, the editor's slide coun
     for (const back of [() => page.keyboard.press("Escape"), () => page.goBack()]) {
       await card("single").locator(".go").click();
       await page.frameLocator("#presenting iframe").locator("canvas").waitFor();
-      const player = page.frames().find((f) => f !== page.mainFrame() && /watch/.test(f.url()));
+      const player = page.frames().find((f) => f !== page.mainFrame() && /\/player\/\?deck=/.test(f.url()));
       await player.waitForFunction(() => window.__deck?.count === 3);
       assert.match(page.url(), /\/player\/\?deck=talks%2Fsingle/);
       await page.keyboard.press("ArrowRight"); await player.waitForFunction(() => window.__deck.idx === 1);

@@ -121,18 +121,20 @@ export function writeImage(dir, name, buf) {
   return { ok: true, name };
 }
 
-/** The deck's files' and images' hashes, without the text: enough to tell what changed. */
+/** The deck's files' and images' hashes, without the text: enough to tell what changed. `dir` may be an .excalidraw file. */
 export function signature(dir) {
+  if (statSync(dir).isFile()) return { files: { [basename(dir)]: hashOf(readFileSync(dir)) }, images: {} };
   const { files, images } = readAll(dir);
   return { files: Object.fromEntries(Object.entries(files).map(([p, f]) => [p, f.hash])), images };
 }
 
 /**
  * Call `onChange(signature)` whenever the deck's files change, from anyone, so a caller can tell what changed (and
- * ignore its own writes). Returns a function that stops watching.
+ * ignore its own writes). `dir` may be an .excalidraw file. Returns a function that stops watching.
  */
 export function watchDeck(dir, onChange, { poll = 1500 } = {}) {
   const sig = () => signature(dir);
+  const file = statSync(dir).isFile();
   let last = JSON.stringify(sig()), timer = null;
   const look = () => {
     timer = null;
@@ -143,7 +145,8 @@ export function watchDeck(dir, onChange, { poll = 1500 } = {}) {
   };
   const soon = () => { if (!timer) timer = setTimeout(look, 60); };
   let w = null;
-  try { w = watch(dir, { recursive: true }, soon); } catch { /* no recursive watch here: the poll does it */ }
+  // a file is watched from its folder: one that's saved by renaming a new one over it would be lost otherwise
+  try { w = file ? watch(dirname(dir), (_, f) => { if (!f || f === basename(dir)) soon(); }) : watch(dir, { recursive: true }, soon); } catch { /* no recursive watch here: the poll does it */ }
   const iv = setInterval(look, poll);
   iv.unref?.();
   return () => { w?.close(); clearInterval(iv); if (timer) clearTimeout(timer); };

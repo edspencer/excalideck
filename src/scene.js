@@ -94,11 +94,47 @@ export function loadScene(data, opts = {}) {
     // you're already in that section). agenda: the frame A goes to from here.
     const flow = { ...(typeof cd.section === "string" ? { section: cd.section } : {}), ...(cd.last === true ? { last: true } : {}), ...(cd.aside === true ? { aside: true } : {}),
       ...(typeof cd.skip === "string" ? { skip: cd.skip } : {}), ...(typeof cd.agenda === "string" ? { agenda: cd.agenda } : {}),
-      ...(cd.zoomed === true ? { zoomed: true } : {}) };
+      ...(cd.zoomed === true ? { zoomed: true } : {}), ...(typeof cd.slide === "string" ? { ref: cd.slide } : {}) };
     return { ...fr, ...flow, id: fr.el.id, x: fx, y: fy, w: fr.el.width, h: fr.el.height, view: cd.view || null,
       depth: okDepth ? cd.depth : 0, series: okSeries ? cd.series : null, ...(Object.keys(bad).length ? { badMeta: bad } : {}), items };
   });
   return { slides, bg: data.appState?.viewBackgroundColor || "#ffffff" };
+}
+
+/**
+ * Where each slide of `A` is in `B`, a later version of the same deck: an index per slide, -1 for one that's gone.
+ * `ref` (its file and step, in a deck folder) says it best. A drawing's frames have ids of their own, but a compiled
+ * deck's are only positions, and a script's shift when something is added before them, so titles come before those.
+ */
+export function followSlides(A, B) {
+  const to = A.map(() => -1), taken = new Set();
+  const pass = (key) => {
+    const left = new Map();
+    B.forEach((s, j) => { const k = key(s); if (k == null || taken.has(j)) return; if (!left.has(k)) left.set(k, []); left.get(k).push(j); });
+    A.forEach((s, i) => {
+      const k = to[i] < 0 ? key(s) : null, j = k == null ? undefined : left.get(k)?.shift();
+      if (j !== undefined) { to[i] = j; taken.add(j); }
+    });
+  };
+  const title = (s) => (s.title === `Slide ${s.idx + 1}` ? null : s.title); // that's what one without a title is called
+  pass((s) => s.ref);
+  pass((s) => (s.id && !/^frame-\d+$/.test(s.id) ? `${s.id} ${title(s)}` : null));
+  pass(title);
+  pass((s) => s.id);
+  return to;
+}
+/**
+ * The slide of `B` to show someone who was on slide `i` of `A`: the same one (`to` is from followSlides). If it's gone,
+ * the step before it in the same picture, or else the slide that has taken its place.
+ */
+export function placeAfter(A, B, to, i) {
+  if (to[i] >= 0) return to[i];
+  let p = i - 1;
+  while (p >= 0 && to[p] < 0) p--;
+  if (p < 0) return 0;
+  const picture = (s) => s.ref?.replace(/:\d+$/, ""), next = to[p] + 1;
+  const same = (A[i].ref && picture(A[p]) === picture(A[i])) || (A[i].series && A[p].series === A[i].series);
+  return same || !B[next] || B[next].aside || B[next].skip ? to[p] : next;
 }
 
 /**

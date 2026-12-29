@@ -51,20 +51,26 @@ export class ServerStore {
   /**
    * Only while the tab is showing: a browser allows about six connections to one address, and every tab listening
    * would use them up. The server sends the state on connecting, so a tab that comes back finds out what it missed.
+   * A browser reconnects by itself when the server goes away, but gives up if anything answers with an error, as a
+   * proxy does while the server restarts. Then we try again.
    */
   watch(id, { changed, online, offline }) {
     const doc = globalThis.document;
-    let es = null;
+    let es = null, retry = null;
     const look = () => {
+      clearTimeout(retry);
       if (doc?.hidden) { es?.close(); es = null; return; }
       if (es) return;
       es = new this.EventSource(`${this.base}/api/events/${enc(id)}`);
       es.addEventListener("changed", (e) => changed(JSON.parse(e.data)));
-      es.onerror = () => offline?.();
+      es.onerror = () => {
+        offline?.();
+        if (es?.readyState === 2) { es.close(); es = null; clearTimeout(retry); retry = setTimeout(look, 3000); } // 2: closed for good
+      };
       es.onopen = () => online?.();
     };
     doc?.addEventListener("visibilitychange", look);
     look();
-    return () => { doc?.removeEventListener("visibilitychange", look); es?.close(); es = null; };
+    return () => { doc?.removeEventListener("visibilitychange", look); clearTimeout(retry); es?.close(); es = null; };
   }
 }

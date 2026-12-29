@@ -74,10 +74,20 @@ for (const engine of ["chromium", "firefox", "webkit"]) {
       const player = await (await page.waitForSelector(".present iframe")).contentFrame();
       await player.waitForFunction(() => window.__deck?.count === 1);
       await page.click(".present-hint", { force: true }).catch(() => {});
+      // a second tab playing the same deck follows what this one saves
+      const tab = await context.newPage();
+      await tab.goto(`${base}/player/${new URL(page.url()).search}`);
+      await tab.waitForFunction(() => window.__deck?.count === 1);
+      await page.evaluate(async () => {
+        const s = window.__exd.session, p = "slides/second.exd";
+        await s.write({ [p]: 'slide "Second"\n', "deck.exd": `${s.texts["deck.exd"].trimEnd()}\nsecond\n` });
+      });
+      await tab.waitForFunction(() => window.__deck.count === 2);
+      await tab.close();
       await page.goto(`${base}/library/`);
       await page.waitForSelector(".card img");
       assert.equal(await page.textContent(".card .go"), "First <i>talk</i>");
-      assert.match(await page.textContent(".card .about"), /^1 slide · /);
+      assert.match(await page.textContent(".card .about"), /^2 slides · /);
       assert.match(await page.textContent(".card .backup"), /Not exported yet/);
 
       await menu("Rename");

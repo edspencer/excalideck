@@ -15,7 +15,7 @@ const $ = (s) => document.querySelector(s);
 const list = $("#list"), find = $("#find");
 let groups = [];
 
-const playerUrl = (id) => `/player/?deck=${encodeURIComponent(id)}&watch`;
+const playerUrl = (id) => `/player/?deck=${encodeURIComponent(id)}`;
 const editorUrl = (id) => `/editor/?deck=${encodeURIComponent(id)}`;
 const HOME = /^\/(Users|home)\/[^/]+(?=\/|$)/;
 const tilde = (p) => (p ? p.replace(HOME, "~") : p);

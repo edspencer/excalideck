@@ -1,5 +1,5 @@
 // excalideck player — every frame in an .excalidraw file is a slide; shapes morph between them.
-import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APPEARS } from "../src/scene.js";
+import { loadScene as parseScene, followSlides, placeAfter, match, zoomAnchor, attachPos, TRANSITIONS, APPEARS } from "../src/scene.js";
 {
   const $ = (s) => document.querySelector(s);
   let canvas = $("#c"), ctx = canvas.getContext("2d"); // swapped briefly by thumb(), which draws on its own canvas
@@ -713,6 +713,7 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
       renderTransition(staticOf(s), 0);
     }
     ctx.restore();
+    if (waiting && !anim && !ovAnim) swap();
     if (more) requestDraw();
   }
 
@@ -798,27 +799,62 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
 
   const params = new URLSearchParams(location.search);
   const STATIC = params.has("static"); // ?static&frame=N → no animation, no HUD (used by `excalideck render`)
-  async function useData(data, name, keepPlace) {
+  /** Read a deck. Throws, leaving what's on screen alone, if there isn't a slide in it. */
+  async function readDeck(data) {
     await Promise.all(["Excalifont", "Virgil", '"Lilita One"'].map((f) => document.fonts.load(`20px ${f}`).catch(() => {})));
+    const pics = [];
+    const next = parseScene(data, { image: (id, f) => {
+      if (!f) return null;
+      const im = new Image();
+      pics.push(new Promise((ok) => { im.onload = () => { requestDraw(); ok(); }; im.onerror = ok; }));
+      im.src = f.dataURL; return im;
+    } });
+    if (!next.slides.length) throw new Error("there are no slides in it");
+    return { next, pictures: Promise.all(pics) };
+  }
+  async function useData(data, name) {
+    const { next } = await readDeck(data);
     measureCache.clear(); drawableCache.clear();
-    const keep = keepPlace && scene ? idx : null;
-    scene = parseScene(data, { image: (id, f) => { if (!f) return null; const im = new Image(); im.onload = () => requestDraw(); im.src = f.dataURL; return im; } });
+    scene = next; seen.clear(); asideFrom = null; hereRun = null; waiting = null;
     const h = parseInt(params.get("frame") || location.hash.slice(1), 10);
-    idx = keep ?? (h > 0 ? clamp(h - 1, 0, scene.slides.length - 1) : 0);
-    anim = null; ovAnim = null; if (keep === null) overview = false;
-    if (idx === 0 && keep === null && !STATIC) { // build the first slide in from nothing
+    idx = h > 0 ? clamp(h - 1, 0, scene.slides.length - 1) : 0;
+    anim = null; ovAnim = null; overview = false;
+    if (idx === 0 && !STATIC) { // build the first slide in from nothing
       const s0 = scene.slides[0], empty = { items: [], w: s0.w, h: s0.h, drift: s0.drift };
       anim = { tr: buildTransition(empty, s0, "morph", over.appear || s0.appear || "fade", (s0.speed || 1) * over.speed, s0.stagger), t0: performance.now() + 300, from: 0, to: 0 };
     }
     $("#drop").hidden = true;
     document.title = name || "excalideck";
-    if (!STATIC && keep === null) hud(true);
+    if (!STATIC) hud(true);
     requestDraw();
     readyResolve(scene.slides.length);
   }
+  // The deck changed while it's playing. There may be an audience, so nothing says so, and nothing jumps: the new one is
+  // shown once its pictures are in and whatever is moving has stopped, on the slide that was on screen.
+  let waiting = null;
+  async function update(data) {
+    if (!scene) return useData(data, title); // it couldn't be read until now
+    const { next, pictures } = await readDeck(data);
+    await pictures;
+    if (!following) return;
+    waiting = next;
+    if (!anim && !ovAnim) swap();
+  }
+  function swap() {
+    const was = scene.slides, now = waiting.slides, to = followSlides(was, now), place = (i) => placeAfter(was, now, to, i);
+    const at = place(idx), marked = !!was[idx]._items, shown = [...seen];
+    measureCache.clear(); drawableCache.clear();
+    scene = waiting; waiting = null;
+    seen.clear(); for (const i of shown) if (to[i] >= 0) seen.add(to[i]);
+    if (asideFrom != null) asideFrom = place(asideFrom);
+    if (at !== idx) { idx = at; history.replaceState(null, "", `${location.search}#${idx + 1}`); }
+    if (marked) liven(idx);
+    if ($("#hud").classList.contains("show")) hud(true);
+    requestDraw();
+  }
   let readyResolve; const ready = new Promise((r) => (readyResolve = r));
   async function loadFile(file) {
-    try { await useData(JSON.parse(await file.text()), file.name); toast(`loaded ${file.name}`); }
+    try { const data = JSON.parse(await file.text()); await useData(data, file.name); following = false; toast(`loaded ${file.name}`); }
     catch (err) { toast("couldn't read that file"); console.error(err); }
   }
   $("#file").addEventListener("change", (e) => e.target.files[0] && loadFile(e.target.files[0]));
@@ -839,11 +875,28 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
     if (!r.ok) throw new Error(r.status);
     return r.text();
   };
+  // A deck that's playing follows its files, whoever changes them. The store says when a ?deck= has changed. A ?file= is
+  // fetched every second, if the address says &watch (as `excalideck serve` does). Loading another file stops it.
+  let following = !STATIC && (src === deckId || params.has("watch"));
+  let checking = false, again = false, soonT = null;
+  async function check() {
+    if (checking) { again = true; return; }
+    checking = true;
+    do {
+      again = false;
+      try { const t = await fetchDeck(); if (following && t !== lastText) { lastText = t; await update(JSON.parse(t)); } }
+      catch { /* half-written, or out of reach: the last good one stays up, and the next change is another go */ }
+    } while (again && following);
+    checking = false;
+  }
+  const soon = () => { soonT ??= setTimeout(() => { soonT = null; if (following) check(); }, 200); }; // several files are often written in a row
   fetchDeck().then((t) => { lastText = t; return useData(JSON.parse(t), title); })
-    .catch(() => { $("#drop").hidden = false; readyResolve(0); });
-  if (params.has("watch")) setInterval(async () => { // live reload: keep your place when the file changes
-    try { const t = await fetchDeck(); if (t !== lastText) { lastText = t; await useData(JSON.parse(t), title, true); toast("reloaded"); } } catch {}
-  }, 1000);
+    .catch(() => { $("#drop").hidden = false; readyResolve(0); })
+    .then(() => {
+      if (!following) return;
+      if (src === deckId && store?.watch) store.watch(deckId, { changed: soon }); // it calls once on connecting, so nothing since the fetch is missed
+      else setInterval(() => following && check(), 1000);
+    });
   if (STATIC) document.body.classList.add("static");
 
   // Slide i, finished, as an image `width` px wide. Drawn on a canvas of its own, so the slide on screen is untouched.

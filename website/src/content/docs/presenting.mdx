@@ -40,8 +40,14 @@ Clicking anywhere goes to the next slide; <kbd>Shift</kbd>+click goes back. The 
 
 ## Live reload
 
-While `serve` or `dev` runs, the page checks the file every second and reloads it when it changes, keeping your place.
-So you can present with Excalidraw open beside it, or have `excalideck dev talk.mjs` rebuild the deck on every save.
+A deck that's playing shows changes to its files as they're made, by you, an agent or anything else. That's so with
+`serve` and `dev`, for a deck presented from the [library](/library/) or the [editor](/editor/), and at a plain
+`/player/?deck=<id>` link. So you can present with Excalidraw open beside it, or have `excalideck dev talk.mjs` rebuild
+the deck on every save.
+
+You stay on the slide you were on, even if slides are added, removed or moved before it. If that slide is deleted, you
+get the one that took its place. A change that arrives while a slide is moving waits until it stops. While a deck is
+half-written and can't be read, the last good version stays on screen.
 
 ## The hosted player
 
