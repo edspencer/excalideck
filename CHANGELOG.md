@@ -1,5 +1,13 @@
 # excalideck
 
+## 0.11.0
+
+### Minor Changes
+
+- [#44](https://github.com/edspencer/excalideck/pull/44) [`d3907e9`](https://github.com/edspencer/excalideck/commit/d3907e94edab3fa0665b2efd4be49e8d21d910f1) Thanks [@edspencer](https://github.com/edspencer)! - The agenda can have its own background colour (`background #1d3a5f`) and a footer line (`footer "Questions any time"`), set on the agenda page or in `deck.exd`. Text and marks change to stay readable on any background. On Camera board, the card the camera is on lights up in the walk-through, and "Next" sits on a pill, so it can be read on any picture. A card in full colour has a darker strip behind its title and a backing behind its number, for the same reason.
+
+- [#42](https://github.com/edspencer/excalideck/pull/42) [`50e6392`](https://github.com/edspencer/excalideck/commit/50e63922aa1dd2cbeff33486defd6a41780f931f) Thanks [@edspencer](https://github.com/edspencer)! - The library is a page of your decks: a card each, with a picture of its first slide, how many slides it has and when it last changed. Click one to edit it, or press **Present** on it. It no longer opens a deck itself, beside a slide list much like the editor's. In the editor, the deck's name is now a menu to switch to another deck or export this one. Old `/library/?deck=<id>` links still work: they open the deck in the editor, or present it if it's an `.excalidraw` file.
+
 ## 0.10.1
 
 ### Patch Changes
