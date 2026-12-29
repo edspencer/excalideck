@@ -85,7 +85,7 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
   // ── building a transition timeline ──────────────────────────────────────────
   function buildTransition(A, B, mode, appear, speed, stagger) {
     const sp = speed;
-    if (mode === "camera" || mode === "cut") return { mode, A, B, dur: mode === "cut" ? 0 : 1900 * sp };
+    if (mode === "camera" || mode === "cut") { const dur = mode === "cut" ? 0 : 1900 * sp; return { mode, A, B, dur, settle: dur }; }
     let pairs = mode === "fade" ? [...A.items.map((a) => ({ a, b: null })), ...B.items.map((b) => ({ a: null, b }))] : match(A, B);
     for (const p of pairs) {
       if (p.a) p.sa = stateOf(p.a);
@@ -143,9 +143,11 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
     }
     pairs.sort((x, y) => (x.b ? x.b.z : x.a.z - 0.5) - (y.b ? y.b.z : y.a.z - 0.5));
     const dur = Math.max(0, ...pairs.map((p) => p.t0 + p.dur));
+    // when the slide itself has arrived, whatever is still to come in on it: a fade's own time, or the end of the move
+    const settle = Math.min(dur, mode === "fade" ? 900 * sp : M0 + MD);
     const byA = new Map(), byB = new Map();
     for (const p of pairs) { if (p.a) byA.set(p.a.id, p); if (p.b) byB.set(p.b.id, p); }
-    return { mode, A, B, pairs, Z, appear, dur, byA, byB };
+    return { mode, A, B, pairs, Z, appear, dur, settle, byA, byB };
   }
 
   function staticOf(slide) {
@@ -702,7 +704,9 @@ import { loadScene as parseScene, match, zoomAnchor, attachPos, TRANSITIONS, APP
       const T = now - anim.t0, tr = anim.tr;
       const done = T >= tr.dur;
       if (done) anim = null;
-      const t = ease(clamp(T / (tr.dur || 1))), amp = lerp(driftAmp(tr.A), driftAmp(tr.B), done ? 1 : t);
+      const t = ease(clamp(T / (tr.dur || 1)));
+      // drift comes and goes with the arrival, not the last entrance, so a delayed shape can wait for a still slide
+      const amp = lerp(driftAmp(tr.A), driftAmp(tr.B), done ? 1 : ease(clamp(T / (tr.settle || 1))));
       if (done || tr.mode === "cut") { local(tr.B.w, tr.B.h, driftAmp(tr.B), staticOf(tr.B), 0, tr.B, tr.B); renderTransition(staticOf(tr.B), 0); }
       else if (tr.mode === "camera") drawWorld(drifted(flyRect(rectOf(tr.A), rectOf(tr.B), T / tr.dur), amp, now));
       else { local(lerp(tr.A.w, tr.B.w, t), lerp(tr.A.h, tr.B.h, t), amp, tr, T, tr.A, tr.B); renderTransition(tr, T); }
