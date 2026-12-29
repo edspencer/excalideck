@@ -7,7 +7,7 @@
 //                                      offer to convert it
 //   PUT  /api/files/<id>               { writes: { path: { base, text } } } → 200 { files } or 409 { stale, current }
 //   GET  /api/events/<id>              Server-Sent Events: `changed` with every file's hash, on connecting and
-//                                      whenever the folder changes
+//                                      whenever the folder, or the .excalidraw file, changes
 //   GET  /api/images/<id>?name=<name>  an image from the deck's images/
 //   PUT  /api/images/<id>?name=<name>  add one (an agenda card's picture): the body is the image's bytes
 //   POST /api/convert/<id>             convert the .excalidraw file into a new folder beside it → { id }, the new deck's
@@ -102,8 +102,8 @@ export function createEditors({ find, folder: folderAt, converted, version, log 
       }
       return send(res, 200, { id: converted(dir) });
     }
-    if (!folder) return send(res, 409, { error: "no deck folder yet" });
     if (what === "events") return listen(path, req, res);
+    if (!folder) return send(res, 409, { error: "no deck folder yet" });
     if (what === "files") {
       const doc = JSON.parse((await readBody(req, 50e6)).toString("utf8") || "{}");
       const r = writeFiles(path, doc.writes || {});

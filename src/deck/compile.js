@@ -438,7 +438,7 @@ export function toExcalidrawScene(deck, opts = {}) {
       if (alt || to != null) e.customData = { ...e.customData, excalideck: { ...x, ...(alt ? { alt } : {}), ...(to != null ? { goto: frameOf(to) } : {}) } };
     }
     elements.push(...els);
-    const cd = { ...(s.depth ? { depth: s.depth } : {}), ...(s.series ? { series: s.series } : {}), ...(s.view && s.raw ? { view: s.view } : {}),
+    const cd = { ...(s.key ? { slide: s.key } : {}), ...(s.depth ? { depth: s.depth } : {}), ...(s.series ? { series: s.series } : {}), ...(s.view && s.raw ? { view: s.view } : {}),
       ...(s.view && !s.raw ? { zoomed: true } : {}), // drawn through the camera already: the frame crops it, on purpose
       ...(s.section ? { section: s.section } : {}), ...(s.last ? { last: true } : {}), ...(s.aside ? { aside: true } : {}), ...(s.skip ? { skip: s.section } : {}),
       ...(s.agendaAt != null ? { agenda: frameOf(s.agendaAt) } : {}) };

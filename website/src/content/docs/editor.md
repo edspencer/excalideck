@@ -125,6 +125,7 @@ part.
 
 **Present** at the top right plays the deck from the slide you're on, in the same player as `excalideck serve`, with
 the same keys (<kbd>Cmd</kbd>+<kbd>Enter</kbd> does the same). <kbd>A</kbd> shows the agenda from any slide.
+Changes made to the deck while you present [show up as they're made](/presenting/#live-reload).
 
 ## Editing with an agent alongside
 
