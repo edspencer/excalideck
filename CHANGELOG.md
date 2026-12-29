@@ -1,5 +1,11 @@
 # excalideck
 
+## 0.10.1
+
+### Patch Changes
+
+- [#40](https://github.com/edspencer/excalideck/pull/40) [`aa08476`](https://github.com/edspencer/excalideck/commit/aa08476ed484c5647cca7f4aa6ea0c8fcbb0e3b8) Thanks [@edspencer](https://github.com/edspencer)! - `render` works on a deck whose first slide is not a whole number of pixels wide or high, as slides drawn by hand often are. It used to stop with an error.
+
 ## 0.10.0
 
 ### Minor Changes
