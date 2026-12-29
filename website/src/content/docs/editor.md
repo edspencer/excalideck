@@ -91,16 +91,32 @@ agenda without deleting its slides.
 
 A component is a group of shapes that you can place on many slides. Change the component and every copy follows.
 
-- **Make component from selection** (in the Components tab) turns the selected shapes into one. They stay where they
-  were and look exactly the same.
-- **Place**, or drag a component onto the slide, adds a copy. A copy selects as one thing. Double-click into it to
-  change one part: the change belongs to that copy only, and the tab lists it with a **Reset**.
-- **Edit** opens the component itself and says how many copies on how many slides change with it.
-- **Detach** turns a copy back into plain shapes. **Delete** asks whether its copies stay as plain shapes or go too.
-- **Find repeats…** suggests components from what's already in the deck: shapes with the same label, even at
-  different sizes, and shapes with others drawn inside them, ranked by how much they'd save. It shows each copy, picks
-  out the shape, and lets you untick some and name it. Nothing changes until you press Make, which checks that every
-  slide still looks exactly as it did.
+**The deck's components** are at the bottom of the slide list. Click **Components** for their page: a picture of each,
+how many copies it has, and, once you pick one, every slide it's on (click one to go there). **Edit component**, **Rename**,
+**Place a copy** and **Delete** are there too, and **New component** starts one from a name. With four or more, the
+bottom of the list shows their pictures: click one to open it, or drag it onto the slide.
+
+Point at a component, anywhere, and the slides that use it are marked in the slide list. A number on a closed section
+says how many are inside it, and **↓ 6 more** says how many are out of sight.
+
+**Suggested components** are things already drawn again and again: the same words in the same shape on three slides or
+more, at any size, or a shape with the same things inside it. Pick one to see every copy, untick any you'd rather
+leave, name it, and make it a component. Every slide still looks exactly as it did, which is checked before anything is
+written. **Dismiss** stops one being suggested in this deck. Less likely ones are behind **Show … less sure**.
+
+**On a slide**, the Components tab has what's to do with that slide:
+
+- **Make component from selection** turns the selected shapes into one. They stay where they were and look exactly the
+  same.
+- **Place a copy**: click one, or drag it onto the slide. A copy selects as one thing. Double-click into it to change
+  one part.
+- Resize a copy, or change its colour or words, and the change belongs to that copy. The editor says so, and offers to
+  **change the component** instead. Copies with a size (or colour, or words) of their own keep it. The tab lists what a
+  copy has of its own, with a **Reset** for each.
+- **Edit component** opens the component by itself and says how many copies on how many slides change with it. If it
+  changes size, arrows joined to its copies still meet their edges.
+- **Detach** turns a copy back into plain shapes. **Delete**, on the components page, asks whether its copies stay as
+  plain shapes or go too.
 
 Components can contain components. Moving a whole copy on a later step writes one line for the copy, not one per
 part.

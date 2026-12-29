@@ -112,7 +112,7 @@ for (const engine of ["chromium", "firefox", "webkit"]) {
       await page.waitForFunction(() => !document.body.innerText.includes("only in this browser"));
       // the preview of a new component is drawn by Excalidraw's exporter, which has to do without eval and wasm
       await page.click(".top button[aria-pressed]");
-      await page.click("text=Components"); 
+      await page.click(".insp-tabs >> text=Components"); 
       await page.evaluate(() => { const a = window.__exd.api; a.updateScene({ appState: { selectedElementIds: Object.fromEntries(a.getSceneElements().filter((e) => !e.locked).map((e) => [e.id, true])) } }); });
       await page.click(".makebox .btn");
       await page.waitForFunction(() => [...document.querySelectorAll(".mk-pv img")].some((i) => i.src.startsWith("data:image/svg+xml") && i.naturalWidth > 0));

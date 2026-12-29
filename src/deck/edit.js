@@ -348,6 +348,7 @@ export function cloneDeck(deck) {
   d.pictures = new Map([...deck.pictures].map(([k, v]) => [k, clone(v)]));
   d.board = deck.board ? clone(deck.board) : null;
   d.agenda = deck.agenda ? clone(deck.agenda) : null; d.pre = deck.pre ? clone(deck.pre) : deck.pre;
+  if (deck.dismissed) d.dismissed = clone(deck.dismissed);
   d.order = clone(deck.order); d.seeds = new Map([...deck.seeds].map(([k, v]) => [k, new Map(v)])); d.images = deck.images; d._memo = new Map();
   return d;
 }

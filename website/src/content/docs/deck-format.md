@@ -185,19 +185,20 @@ the change reaches, such as later steps of a build-up, are listed.
 
 ## Components in the editor
 
-The editor's Components tab shows each component with a picture, the slides it's on (click one to go there), and
-Place, Edit, Rename and Delete. Drag one onto the slide, or press Place. Select shapes and press Make component to turn
-them into one: they become a single `use` line where they were, looking exactly the same. Click a copy and it selects
-as one thing; double-click into it to change a part. The tab lists what that copy changes, with a reset for each and
-for all, and Detach turns it back into plain shapes. Edit opens the component itself, saying how many copies on how
-many slides change with it; what you change there goes into `styles.exd`. Deleting a component first asks whether its
-copies stay as plain shapes or go too.
+[The editor](/editor/#components) makes, places, edits, renames and deletes components. Making one turns the shapes into a
+single `use` line where they were, looking exactly the same. What you change in a component goes into `styles.exd`; what
+you change on one copy goes on its `use` line, and can be given to the component instead. When a copy changes size, the
+arrows joined to it (`from=`, `to=`) have their ends moved to its new edge.
 
-Find repeats suggests components from shapes that repeat three or more times: the same kind of shape with the same
-label, at any size (each copy keeps its own); shapes with others drawn inside them; and shapes of the same kind and
-size. Bare text is left out, and the most useful come first. It shows each one and how it differs (its size, words or
-colour), so you can untick any, name the component, and preview it. Making
-it checks that every slide still looks exactly as before, and nothing changes until you press Make. It's one undo.
+It also suggests components from what repeats: the same kind of shape with the same label, at any size (each copy keeps
+its own); shapes with others drawn inside them; and shapes of the same kind and size. Bare text is left out. One you
+dismiss is a line in `deck.exd`, above the agenda:
+
+```
+dismissed "label|rect|database"
+```
+
+Delete the line and it's suggested again. Excalideck 0.11 and earlier can't open a deck with a `dismissed` line.
 
 ## Converted decks
 

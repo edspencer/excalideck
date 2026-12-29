@@ -212,6 +212,8 @@ function parseManifest(text, deck) {
       if (ind === 0 && tk[0] === "excalideck") { deck.version = Number(tk[1]); if (deck.version > FORMAT_VERSION) throw new Error(`made by a newer excalideck (format ${tk[1]})`); return; }
       if (ind === 0 && tk[0] === "size") { const m = /^([\d.]+)x([\d.]+)$/.exec(tk[1]); deck.size = [+m[1], +m[2]]; return; }
       if (ind === 0 && tk[0] === "background") { deck.background = tk[1][0] === '"' ? JSON.parse(tk[1]) : tk[1]; return; }
+      // `dismissed "…"`: something that repeats and was turned down as a component, so the editor stops suggesting it
+      if (ind === 0 && tk[0] === "dismissed" && tk.length === 2 && tk[1][0] === '"') { (deck.dismissed ??= []).push(keep({ key: JSON.parse(tk[1]) }, nb.take())); return; }
       if (ind === 0 && tk[0] === "agenda") {
         // `agenda <style> ["title"]`, or the older `agenda <board>` whose slides are listed by hand
         const style = AGENDA_STYLES.includes(tk[1]) || tk.length === 1 ? tk[1] ?? "spotlight" : null;
@@ -292,6 +294,7 @@ export function printDeck(deck, notes = {}) {
   const m = [...(pre.excalideck || []), `excalideck ${deck.version}`];
   if (deck.title != null) m.push(...(pre.title || []), `title ${q(deck.title)}`);
   m.push(...(pre.size || []), `size ${deck.size[0]}x${deck.size[1]}`, ...(pre.background || []), `background ${deck.background}`);
+  for (const x of deck.dismissed ?? []) m.push(...(x.pre || []), `dismissed ${q(x.key)}`);
   if (deck.agenda) {
     const ag = deck.agenda, P = (k) => ag.pres?.[k] || [];
     if (ag.legacy) m.push(...(ag.pre || [""]), `agenda ${ag.board}`);

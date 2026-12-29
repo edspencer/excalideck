@@ -50,7 +50,7 @@ export function expandUse(u, deck, over = u.over, hide = u.hide, depth = 0, root
 }
 
 const rd = (v) => Math.round(v * 100) / 100;
-function scalePts(pts, sx, sy) { return String(pts).split(";").filter(Boolean).map((q) => { const [x, y] = q.split(",").map(Number); return `${rd(x * sx)},${rd(y * sy)}`; }).join(";"); }
+export function scalePts(pts, sx, sy) { return String(pts).split(";").filter(Boolean).map((q) => { const [x, y] = q.split(",").map(Number); return `${rd(x * sx)},${rd(y * sy)}`; }).join(";"); }
 
 export function applyFields(el, f) {
   for (const k of ["text", "style", "x", "y", "w", "h", "extras", "lextras"]) if (f[k] !== undefined) el[k] = f[k];
