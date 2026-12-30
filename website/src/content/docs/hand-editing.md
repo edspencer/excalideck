@@ -20,9 +20,12 @@ open in the slide editor or the player: both update when you save a file. Don't 
 
 ## Find the slide
 
-People say "slide 26". `excalideck check` numbers the slides as the audience sees them, including the agenda slides
-made from `deck.exd`, which have no file. Titles can repeat, so find the file from the running order in `deck.exd`:
-`flow` is `slides/flow.exd`, and `flow:2` is that file's first `step`.
+People say "slide 26". `excalideck check talk.deck` lists the slides as the audience sees them, each with its file:
+
+    26. More vans  [morph + pop]  5 boxes  slides/peak.exd step 2
+
+Step 2 is the first `step` in that file; in `deck.exd` it is `peak:2`. Agenda slides are made from `deck.exd` and have no
+file of their own. Titles can repeat, so go by the number.
 
 ## A slide
 
@@ -93,16 +96,18 @@ shown.
 
 ## Check it
 
-    excalideck check talk.deck > /tmp/before.txt     # before you start
-    excalideck check talk.deck > /tmp/after.txt      # after, then diff the two
-    excalideck render talk.deck --frame 9 --out /tmp/shots     # then look at the picture
+    cp -R talk.deck /tmp/before.deck                           # before you start
+    excalideck check talk.deck --since /tmp/before.deck        # after: only what your change did
+    excalideck check talk.deck --slide 26                      # one slide, and the moves into and out of it
+    excalideck render talk.deck --frame 26 --out /tmp/shots    # then look at /tmp/shots/26.png (slide 8 is 08.png)
 
-Pictures are named with two digits (`09.png`). A deck may have old warnings, so what matters is what's new. Warnings
-on agenda slides aren't yours to fix. Under Transitions, anything that both `exits` and `enters` was probably meant to
-move: its label differs between slides. `render` shows finished slides, not the movement.
+Use a new name for each copy: `cp -R` onto a folder that's already there copies into it, and you'd be comparing with an
+old deck. A deck may have old problems; `--since` leaves them out. Under the transitions, a shape that newly both `exits` and
+`enters` was probably meant to move: its label now differs between the two slides. `check` doesn't look at delays, and
+`render` shows finished slides, not the movement, so say so if you couldn't watch it.
 
-Before a big change, copy the folder or commit it: edits made outside the editor have no undo. Change only the lines
-you mean to, and read a file again just before you write it, because someone may be editing the deck too.
+That copy is also your undo: edits made outside the editor don't have one. Change only the lines you mean to, and read a
+file again just before you write it, because someone may be editing the deck too.
 
 Making slides rather than changing them? `excalideck guide good-decks` is a short, optional page on what makes a good
 one.

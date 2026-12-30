@@ -12,7 +12,8 @@
 //     footer "Questions any time"  a line of text under the whole agenda, in a built-in style
 //     board agenda-board           your own drawing of the agenda (slides/agenda-board.exd), for the `drawing` style
 //     section today "Where we are" picture=flow:2 return=yes off skip
-// and in the running order, `section today` starts the section; the slides after it are in it.
+// and in the running order, `section today` starts the section; the slides indented under it are in it (or, if none are
+// indented, the slides after it).
 import { STYLES, STYLE_LIST, DEFAULT_STYLE, W, H } from "./agenda-styles.js";
 
 export const AUTO_MIN = 5;
@@ -23,14 +24,23 @@ export { STYLES, STYLE_LIST, DEFAULT_STYLE };
 /** Does this running-order line start a section? (`section x`, or `zoom x` in a hand-made agenda) */
 export const isSectionStart = (e) => !!e?.agenda && (e.agenda.kind === "section" || e.agenda.kind === "zoom") && e.depth === 0;
 
+/**
+ * Where the section starting at `start` stops (exclusive): the next section, a return to the agenda at the top level,
+ * or, if its slides are indented under it, the first line that isn't (a closing slide belongs to no section).
+ */
+export function sectionEnd(order, start) {
+  const nested = order[start + 1]?.depth > 0;
+  let j = start + 1;
+  while (j < order.length && !isSectionStart(order[j]) && !(order[j].depth === 0 && (order[j].agenda || nested))) j++;
+  return j;
+}
+
 /** The sections in running order: { id, start, end } (end: where its block of lines stops). */
 export function sectionBlocks(order) {
   const out = [];
   for (let i = 0; i < order.length; i++) {
     if (!isSectionStart(order[i])) continue;
-    let j = i + 1;
-    while (j < order.length && !isSectionStart(order[j]) && !(order[j].agenda && order[j].depth === 0)) j++;
-    out.push({ id: order[i].agenda.section, start: i, end: j });
+    out.push({ id: order[i].agenda.section, start: i, end: sectionEnd(order, i) });
   }
   return out;
 }

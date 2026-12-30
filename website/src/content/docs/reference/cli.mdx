@@ -11,7 +11,7 @@ excalideck edit <deck folder|deck.excalidraw> [--port <n>] [-o] [-q]
 excalideck library [folder…] [--port <n>] [--host <address>] [--allow-host <names>] [-o] [-q]
 excalideck add <folder|deck> [--name <name>] · remove <name|path> · decks [--json]
 excalideck new <name> · build <talk.mjs> · dev <talk.mjs|deck.excalidraw>
-excalideck check <deck.excalidraw> [--json] [--verbose]
+excalideck check <deck> [--slide <n|name>] [--since <copy>] [--json] [--verbose]
 excalideck convert <deck.excalidraw> [--out <folder>] [--precision <n>] · export <folder> [--out <file>]
 excalideck render <deck.excalidraw> [--out <dir>] [--frame <n>] [--scale <n>]
 excalideck record <deck.excalidraw> [--out <file.webm>] [--width <n>] [--hold <ms>]
@@ -56,6 +56,8 @@ the command that does take it.
 | `-o`, `--open` | `serve`, `edit`, `dev`, `library` | open it in your browser once it answers |
 | `-q`, `--quiet` | `serve`, `edit`, `library` | print only the first line, `excalideck <version>: <url>` |
 | `--name <name>` | `add` | what to call the folder or deck in the library |
+| `--slide <n\|name>` | `check` | one slide, and the transitions into and out of it: its number, or `flow` or `flow:2` in a deck folder |
+| `--since <copy>` | `check` | only what changed since an earlier copy of the deck ([The layout checker](/checking/)) |
 | `--json` | `check`, `busy`, `doctor`, `decks` | one JSON document on stdout, and nothing else |
 | `--verbose` | `check` | every item in every list, and notes as well as warnings |
 | `--offline` | `doctor` | don't ask the registry for a newer version |

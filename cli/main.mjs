@@ -12,7 +12,8 @@ import { createOutput, exitQuietlyOnEpipe, reportUsageError, UsageError } from "
 import { runBusyCommand } from "../src/contract/busy-client.js";
 import { DOCTOR_HELP, DOCTOR_USAGE, parseDoctorArgs, runDoctor } from "./doctor.mjs";
 import { runRecord, runRender } from "./media.mjs";
-import { isDeckDir, readDeckData } from "./deck-source.mjs";
+import { isDeckDir, readDeckToCheck } from "./deck-source.mjs";
+import { findSlides, onlySlides, sinceReport } from "../src/check-diff.js";
 import { convert } from "../src/deck/convert.js";
 import { readDeck, writeDeck } from "../src/deck/node.js";
 import { toExcalidrawScene } from "../src/deck/compile.js";
@@ -30,7 +31,7 @@ const USAGE = `Usage: excalideck [serve] [deck.excalidraw] [--port <n>] [-o] [-q
        excalideck library [folder…] [--port <n>] [-o] [-q]
        excalideck add <folder|deck> [--name <name>] · remove <name|path> · decks [--json]
        excalideck new <name> · build <talk.mjs> · dev <talk.mjs|deck.excalidraw>
-       excalideck check <deck.excalidraw> [--json] [--verbose]
+       excalideck check <deck> [--slide <n|name>] [--since <copy>] [--json] [--verbose]
        excalideck render <deck.excalidraw> [--out <dir>] [--frame <n>] [--scale <n>]
        excalideck record <deck.excalidraw> [--out <file.webm>] [--width <n>] [--hold <ms>]
        excalideck convert <deck.excalidraw> [--out <folder>] [--precision <n>] · export <folder> [--out <file>]
@@ -138,7 +139,7 @@ const BUILD_USAGE = `Usage: excalideck build <talk.mjs>
 `;
 const DEV_USAGE = `Usage: excalideck dev <talk.mjs|deck.excalidraw> [--port <n>] [-o|--open]
 `;
-const CHECK_USAGE = `Usage: excalideck check [deck.excalidraw] [--json] [--verbose]
+const CHECK_USAGE = `Usage: excalideck check [deck] [--slide <n|name>] [--since <copy>] [--json] [--verbose]
 `;
 const RENDER_USAGE = `Usage: excalideck render [deck.excalidraw] [--out <dir>] [--frame <n>] [--scale <n>]
 `;
@@ -186,12 +187,17 @@ It finds the one running here through ~/.excalideck/runtime.json.
 const CHECK_HELP = `excalideck check: what's wrong with a deck, and what it will do between slides.
 
 ${CHECK_USAGE}
+  --slide <n|name>  one slide, and the transitions into and out of it: its number, or in a deck folder its file's name
+                    (flow, or flow:2 for one step)
+  --since <copy>    only what's new since an earlier copy of the deck, and what's gone. Copy it before you start,
+                    to a name that isn't there yet: cp -R talk.deck /tmp/before.deck
   --json            one JSON document on stdout
   --verbose         every finding, including the small ones, and full lists
 
 Per slide: labels that don't fit their box, overlapping boxes, arrows crossing a box, text too small to read.
 Per transition: what morphs, what re-attaches, what clones, what enters and what leaves. It exits 1 if any
-slide has an error, so it can gate a build.
+slide has an error, so it can gate a build. With --slide or --since, only the errors shown count. In a deck folder each
+slide says which file it's from, and agenda slides made from deck.exd aren't checked: there's nothing in them to fix.
 `;
 
 /** Which flags each command takes. A flag on a command that can't act on it is a usage error (SPEC §1). */
@@ -203,7 +209,7 @@ const FLAGS = {
   remove: {},
   decks: { json: "bool" },
   dev: { port: "number", open: "bool", quiet: "bool" },
-  check: { json: "bool", verbose: "bool" },
+  check: { slide: "string", since: "string", json: "bool", verbose: "bool" },
   render: { out: "string", frame: "number", scale: "number" },
   record: { out: "string", width: "number", hold: "number" },
   convert: { out: "string", precision: "number" },
@@ -342,7 +348,15 @@ function cmdCheck(args) {
   if (parsed === "help") { out.say(CHECK_HELP.trimEnd()); return EXIT.OK; }
   const file = resolveDeck(only(parsed.positionals, "deck", "check"));
   const json = parsed.values.json === true;
-  const report = check(readDeckData(file));
+  const read = (path) => { const { data, about } = readDeckToCheck(path); return check(data, { about }); };
+  let report = read(file);
+  const { slide, since } = parsed.values, at = slide === undefined ? null : findSlides(report, slide);
+  if (slide !== undefined && !at) throw new UsageError(`there's no slide ${slide}: the deck has ${report.slides.length}${isDeckDir(file) ? ", by number or by name (flow, flow:2)" : ""}`);
+  if (since !== undefined) {
+    report = sinceReport(report, read(resolveDeck(since)));
+    if (at) report.removed = [];
+  }
+  if (at) report = onlySlides(report, at);
   const o = json ? createOutput({ tool: NAME, json: true }) : out;
   if (json) o.result(report);
   else o.say(formatReport(report, { verbose: parsed.values.verbose === true }));

@@ -42,6 +42,23 @@ wrong on each slide, and what each transition will do.
 **`check` exits 1 when any slide has an error**, so you can gate on it in a script or in CI. Warnings don't change the
 exit code.
 
+In a [deck folder](/deck-format/), each slide also says which file it's from. The agenda slides excalideck makes from
+`deck.exd` are listed but not checked, because there's nothing in them to fix. An agenda you drew yourself is checked.
+
+## One slide, or only what changed
+
+```sh
+excalideck check talk.deck --slide 9                  # that slide, and the transitions into and out of it
+excalideck check talk.deck --slide flow:2             # the same, by file and step
+
+cp -R talk.deck /tmp/before.deck                      # before a change (to a new name: onto a folder that exists, cp copies into it)
+excalideck check talk.deck --since /tmp/before.deck   # after it: what's new, and what's gone
+```
+
+`--since` pairs slides by the file and step they come from (by title in an `.excalidraw` deck), so adding one doesn't make
+the rest look new. In the transitions, `+` is new and `-` is gone. A label changed on one slide but not its neighbour
+shows up as new `enters` and `exits`. Both options work together, and the exit code counts only the errors shown.
+
 ## What each transition will do
 
 ```
